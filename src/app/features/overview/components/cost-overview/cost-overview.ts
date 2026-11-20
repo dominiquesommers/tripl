@@ -1,7 +1,7 @@
 import {Component, computed, ElementRef, HostListener, inject, signal} from '@angular/core';
 import { Dialog } from '@angular/cdk/dialog';
 import { BaseChartDirective } from 'ng2-charts';
-import { Chart, ChartConfiguration, ChartOptions, registerables, ChartType } from 'chart.js';
+import { Chart, ChartConfiguration, ChartOptions, registerables, ChartType, Plugin } from 'chart.js';
 import 'chartjs-adapter-date-fns';
 import { ChartModal } from './chart-modal';
 import {TripService} from '../../../../services/trip';
@@ -14,7 +14,155 @@ import {CostComparison} from '../../../../models/cost';
 import {COUNTRY_FLAGS} from '../../../../components/map-handler/config/countries.config';
 import {Cost, AggregateCostBreakdown} from '../../../../components/ui2/cost/cost';
 
-Chart.register(...registerables);
+const PROJECTION_COLOR = '#93b4d4';
+const ACTUAL_COLOR = '#f5c26b';
+const eur0 = new Intl.NumberFormat('nl-NL', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+
+const isLineChart = (chart: Chart): boolean => (chart.config as { type?: string }).type === 'line';
+
+// Value of a dataset at an arbitrary timestamp, matching how the line is drawn
+// (linear interpolation, or step-at-midpoint when `stepped: 'middle'`).
+const valueAtTime = (chart: Chart, label: string, t: number): number | null => {
+  const i = chart.data.datasets.findIndex(d => d.label === label);
+  if (i < 0 || !chart.isDatasetVisible(i)) return null;
+  const ds = chart.data.datasets[i] as any;
+  const xs = (chart.data.labels ?? []).map(l => +new Date(l as any));
+  const ys = ds.data as number[];
+  if (!xs.length || t < xs[0] || t > xs[xs.length - 1]) return null;
+
+  const k = xs.findIndex(x => x > t); // first point after t
+  if (k === -1) return ys[ys.length - 1];
+  if (k === 0) return ys[0];
+
+  if (ds.stepped) {
+    return t < (xs[k - 1] + xs[k]) / 2 ? ys[k - 1] : ys[k];
+  }
+  const f = (t - xs[k - 1]) / (xs[k] - xs[k - 1]);
+  return ys[k - 1] + f * (ys[k] - ys[k - 1]);
+};
+
+// Vertical dashed "Today" marker (only drawn if today is within the x range)
+const todayLinePlugin: Plugin = {
+  id: 'todayLine',
+  afterDatasetsDraw(chart) {
+    if (!isLineChart(chart)) return;
+    const xScale = chart.scales['x'];
+    const yScale = chart.scales['y'];
+    const { ctx, chartArea } = chart;
+    if (!xScale || !yScale || !chartArea) return;
+
+    const now = Date.now();
+    if (now < xScale.min || now > xScale.max) return;
+    const x = xScale.getPixelForValue(now);
+
+    const proj = valueAtTime(chart, 'Projection', now);
+    const budget = valueAtTime(chart, 'Budget', now);
+    const actual = valueAtTime(chart, 'Actual', now);
+    const spent = actual ?? proj;
+
+    ctx.save();
+
+    // vertical line
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, chartArea.top);
+    ctx.lineTo(x, chartArea.bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // dot on the line at today's value
+    if (spent != null) {
+      ctx.fillStyle = actual != null ? ACTUAL_COLOR : PROJECTION_COLOR;
+      ctx.beginPath();
+      ctx.arc(x, yScale.getPixelForValue(spent), 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // header label, clamped so it never clips at the chart edges
+    const line1 = spent != null ? `Today · ${eur0.format(spent)}` : 'Today';
+    ctx.font = '600 11px sans-serif';
+    const halfW = ctx.measureText(line1).width / 2;
+    const cx = Math.min(Math.max(x, chartArea.left + halfW), chartArea.right - halfW);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+
+    const hasDelta = proj != null && budget != null && Math.round(proj - budget) !== 0;
+    if (hasDelta) {
+      const delta = Math.round(proj! - budget!);
+      ctx.fillText(line1, cx, chartArea.top - 18);
+      ctx.fillStyle = delta > 0 ? OVER_BUDGET_COLOR : UNDER_BUDGET_COLOR;
+      ctx.fillText(`Δ ${delta > 0 ? '+' : '−'}${eur0.format(Math.abs(delta))}`, cx, chartArea.top - 4);
+    } else {
+      ctx.fillText(line1, cx, chartArea.top - 4);
+    }
+
+    ctx.restore();
+  }
+};
+
+// Labels to the right of the last point: Projection, Actual, and the delta
+// (Projection − Budget, placed between the two lines). Overlaps get nudged apart.
+const endLabelsPlugin: Plugin = {
+  id: 'endLabels',
+  afterDatasetsDraw(chart) {
+    if (!isLineChart(chart)) return;
+    const { ctx, chartArea } = chart;
+
+    const last = (label: string) => {
+      const i = chart.data.datasets.findIndex(d => d.label === label);
+      if (i < 0 || !chart.isDatasetVisible(i)) return null;
+      const points = chart.getDatasetMeta(i).data;
+      const values = chart.data.datasets[i].data as number[];
+      if (!points.length || !values.length) return null;
+      return { y: points[points.length - 1].y, value: values[values.length - 1] };
+    };
+
+    const proj = last('Projection');
+    if (!proj) return;
+    const budget = last('Budget');
+    const actual = last('Actual');
+
+    const labels: { y: number; text: string; color: string }[] = [
+      { y: proj.y, text: eur0.format(proj.value), color: PROJECTION_COLOR },
+    ];
+    if (actual) {
+      labels.push({ y: actual.y, text: eur0.format(actual.value), color: ACTUAL_COLOR });
+    }
+    if (budget) {
+      const delta = Math.round(proj.value - budget.value);
+      if (delta !== 0) {
+        labels.push({
+          y: (proj.y + budget.y) / 2,
+          text: `${delta > 0 ? '+' : '−'}${eur0.format(Math.abs(delta))}`,
+          color: delta > 0 ? OVER_BUDGET_COLOR : UNDER_BUDGET_COLOR,
+        });
+      }
+    }
+
+    // simple collision avoidance: sort by y, push down anything too close
+    const minGap = 15;
+    labels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) {
+      if (labels[i].y - labels[i - 1].y < minGap) labels[i].y = labels[i - 1].y + minGap;
+    }
+
+    ctx.save();
+    ctx.font = '600 12px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const l of labels) {
+      ctx.fillStyle = l.color;
+      ctx.fillText(l.text, chartArea.right + 8, l.y);
+    }
+    ctx.restore();
+  }
+};
+
+Chart.register(...registerables, todayLinePlugin, endLabelsPlugin);
 
 // green under budget, red over — same sign convention as the CostBadge diff arrow
 const UNDER_BUDGET_COLOR = 'rgba(16, 185, 129, 1)';
@@ -184,6 +332,7 @@ export class CostOverview {
     const labels: Date[] = [];
     const budgetValues: number[] = [];
     const projectionValues: number[] = [];
+    const actualValues: number[] = [];
     const meta: { name: string, flag: string }[] = [];
 
     const visits = plan.itinerary(); // no longer filtered here — dates must stay correct
@@ -212,6 +361,7 @@ export class CostOverview {
       if (included) {
         budgetValues.push(cur2.estimated.total);
         projectionValues.push(cur2.improvedEstimate.total);
+        actualValues.push(cur2.actual.total);
         meta.push({name: visit.place.name(), flag: COUNTRY_FLAGS[visit.place.country.name] || '🏳️'});
         labels.push(new Date(currentDate));
       }
@@ -233,7 +383,7 @@ export class CostOverview {
           data: projectionValues,
           label: 'Projection',
           stepped: isCum ? false : 'middle',
-          borderColor: '#93b4d4',
+          borderColor: PROJECTION_COLOR,
           borderWidth: 2,
           pointRadius: 0,
           pointHoverRadius: 4,
@@ -251,6 +401,20 @@ export class CostOverview {
           borderColor: 'rgba(255, 255, 255, 0.35)',
           borderDash: [4, 3],
           borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 3,
+          fill: false,
+          meta,
+        } as any,
+        // Actual: what's been entered/booked so far. Sits under Projection until today,
+        // then drops below it. Drawn beneath Projection (lower dataset index = drawn on top),
+        // so it only becomes visible where it diverges.
+        {
+          data: actualValues,
+          label: 'Actual',
+          stepped: isCum ? false : 'middle',
+          borderColor: ACTUAL_COLOR,
+          borderWidth: 2,
           pointRadius: 0,
           pointHoverRadius: 3,
           fill: false,
@@ -347,6 +511,7 @@ export class CostOverview {
   readonly lineChartOptions: ChartOptions = {
     responsive: true,
     maintainAspectRatio: false,
+    layout: { padding: { right: 60, top: 30 } },
     interaction: {
       mode: 'index',
       intersect: false,
