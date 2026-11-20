@@ -1,7 +1,7 @@
 import {Injectable, inject, signal, effect, computed, untracked, Signal} from '@angular/core';
 import {
   Observable, tap, forkJoin, switchMap, catchError, throwError, shareReplay,
-  finalize, EMPTY, of, filter, distinctUntilChanged, combineLatest, Subject
+  finalize, EMPTY, of, combineLatest, Subject, defaultIfEmpty
 } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { ApiService } from './api';
@@ -171,6 +171,7 @@ export class TripService {
     forkJoin(
       traverses.map(t =>
         this.updateTraverse(t.id, { rent_until: null }).pipe(
+          defaultIfEmpty(null),
           map(result => ({ traverse: t, result })),
           catchError(() => of({ traverse: t, result: null as ITraverse | null })),
           finalize(() => this.danglingRentalFixesInFlight.delete(t.id))
@@ -279,17 +280,13 @@ export class TripService {
 
   // ── TRIPS ─────────────────────────────────────────────────────────────────
 
-  addTrip(): Observable<{trip_id: string, plan_id: string, name: string} | null> {
+  addTrip(): Observable<{trip_id: string, plan_id: string, name: string}> {
     return this.persist(
       this.apiService.post<any>('trips', {}),
-      (saved) => {
-        // Refresh the trips list so the new trip appears in the summary/sidebar
-        this.refreshTrips();
-      },
+      () => this.refreshTrips(), // so the new trip appears in the summary/sidebar
       { message: `New trip created.` }
     ).pipe(
-      map(saved => ({ trip_id: saved.trip_id, plan_id: saved.plan_id, name: saved.name })),
-      catchError(() => of(null))
+      map(saved => ({ trip_id: saved.trip_id, plan_id: saved.plan_id, name: saved.name }))
     );
   }
 
@@ -310,11 +307,10 @@ export class TripService {
     );
   }
 
-  updateTrip(id: string, updates: UpdateTrip): Observable<ITrip | null> {
+  updateTrip(id: string, updates: UpdateTrip): Observable<ITrip> {
     const trip = this.trips().find(t => t.id === id);
-    if (!trip) return of(null);
-    if (!hasChanges(trip, updates)) return of(null); // TODO Check if returning null is OK.
-
+    if (!trip) return throwError(() => new Error('Cannot update trip: Trip missing.'));
+    if (!hasChanges(trip, updates)) return EMPTY;
 
     return this.patchAndPersist<ITrip, UpdateTrip>(
       `trips/${id}`,
@@ -326,16 +322,15 @@ export class TripService {
 
   // ── TRIP MEMBERS ──────────────────────────────────────────────────────────
 
-  updateTripMember(id: string, updates: UpdateUserTrip): Observable<IUserTrip | null> {
-    const parts = id.split('|');
-    const tripId = parts[0];
-    const userId = parts[1];
+  updateTripMember(id: string, updates: UpdateUserTrip): Observable<IUserTrip> {
+    const [tripId, userId] = id.split('|');
     const userTrip = this.trips().find(t => t.id === tripId);
-    if (!userTrip) {
-      console.warn('no user trip found for id', id);
-      return of(null);
-    }
-    if (!hasChanges(userTrip, updates)) return of(null); // TODO Check if returning null is OK.
+    if (!userTrip) return throwError(() => new Error('Cannot update trip member: Trip missing.'));
+
+    const member = this.trip()?.members().find(m => m.id === userId);
+    const target = 'priority' in updates ? userTrip : member; // priority → own trip entry, role → member
+    if (!target) return throwError(() => new Error('Cannot update trip member: Member missing.'));
+    if (!hasChanges(target, updates)) return EMPTY;
 
     return this.patchAndPersist<IUserTrip, UpdateUserTrip>(
       `trip_members/${id}`,
@@ -367,17 +362,13 @@ export class TripService {
 
   // ── PLANS ─────────────────────────────────────────────────────────────────
 
-  addPlan(tripId: string): Observable<{plan_id: string, name: string} | null> {
+  addPlan(tripId: string): Observable<{plan_id: string, name: string}> {
     return this.persist(
       this.apiService.post<any>('plans', { trip_id: tripId }),
-      (saved) => {
-        // Refresh the trips list so the new plan appears in the summary/sidebar
-        this.refreshTrips();
-      },
+      () => this.refreshTrips(), // so the new plan appears in the summary/sidebar
       { message: `New plan created.` }
     ).pipe(
-      map(saved => ({ plan_id: saved.id, name: saved.name })),
-      catchError(() => of(null))
+      map(saved => ({ plan_id: saved.id, name: saved.name }))
     );
   }
 
@@ -415,23 +406,19 @@ export class TripService {
     );
   }
 
-  duplicatePlan(id: string): Observable<{plan_id: string, name: string} | null> {
+  duplicatePlan(id: string): Observable<{plan_id: string, name: string}> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(null);
+    if (!currentTrip) return throwError(() => new Error('Cannot duplicate plan: Trip missing.'));
     const userTrip = this.trips().find(t => t.id === currentTrip.id);
     const plan = userTrip?.plans().find(p => p.id === id);
-    if (!plan) return of(null);
+    if (!plan) return throwError(() => new Error('Cannot duplicate plan: Plan not found.'));
 
     return this.persist(
       this.apiService.post<any>(`plans/${id}/duplicate`, {}),
-      (saved) => {
-        // Refresh the trips list so the new plan appears in the summary/sidebar
-        this.refreshTrips();
-      },
+      () => this.refreshTrips(), // so the new trip appears in the summary/sidebar
       { message: `Plan ${plan.name()} duplicated.` }
     ).pipe(
-      map(saved => ({ plan_id: saved.id, name: saved.name })),
-      catchError(() => of(null))
+      map(saved => ({ plan_id: saved.id, name: saved.name }))
     );
   }
 
@@ -448,10 +435,10 @@ export class TripService {
     this.apiService.fireAndForget(`plans/${id}`, updates);
   }
 
-  updatePlan(id: string, updates: UpdatePlan): Observable<IPlan | null> {
+  updatePlan(id: string, updates: UpdatePlan): Observable<IPlan> {
     const plan = this.plans().find(p => p.id === id);
-    if (!plan) return of(null);
-    if (!hasChanges(plan, updates)) return of(null); // TODO Check if returning null is OK.
+    if (!plan) return throwError(() => new Error('Cannot update plan: Plan not found.'));
+    if (!hasChanges(plan, updates)) return EMPTY;
 
 
     return this.patchAndPersist<IPlan, UpdatePlan>(
@@ -462,10 +449,10 @@ export class TripService {
     );
   }
 
-  updateCurrentPlan(updates: UpdatePlan): Observable<IPlan | null> {
+  updateCurrentPlan(updates: UpdatePlan): Observable<IPlan> {
     const plan = this.plan();
-    if (!plan) return of(null);
-    if (!hasChanges(plan, updates)) return of(null); // TODO Check if returning null is OK.
+    if (!plan) return throwError(() => new Error('Cannot update current plan: Plan missing.'));
+    if (!hasChanges(plan, updates)) return EMPTY;
 
     return this.patchAndPersist<IPlan, UpdatePlan>(
       `plans/${plan.id}`,
@@ -477,10 +464,10 @@ export class TripService {
 
   // ── COUNTRIES ─────────────────────────────────────────────────────────────
 
-  updateCountry(id: string, updates: UpdateCountry): Observable<ICountry | null> {
+  updateCountry(id: string, updates: UpdateCountry): Observable<ICountry> {
     const country = this.trip()?.countries().get(id);
-    if (!country) return of(null);
-    if (!hasChanges(country, updates)) return of(null); // TODO Check if returning null is OK.
+    if (!country) return throwError(() => new Error('Cannot update country: Country missing.'));
+    if (!hasChanges(country, updates)) return EMPTY;
 
     return this.patchAndPersist<ICountry, UpdateCountry>(
       `trip_countries/${this.trip()!.id}|${id}`,
@@ -492,9 +479,9 @@ export class TripService {
 
   // ── PLACES ────────────────────────────────────────────────────────────────
 
-  addPlace(placeData: { name: string, lat: number, lng: number, countryName: string }): Observable<IPlace | null> {
+  addPlace(placeData: { name: string, lat: number, lng: number, countryName: string }): Observable<IPlace> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(null);
+    if (!currentTrip) return throwError(() => new Error('Cannot add place: Trip missing.'));
 
     const countryResolver$: Observable<Partial<ICountry>> = !environment.useMock
       ? of({ name: placeData.countryName })
@@ -528,7 +515,7 @@ export class TripService {
 
   removePlace(place: Place): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove place: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`places/${place.id}`),
@@ -543,10 +530,10 @@ export class TripService {
     );
   }
 
-  updatePlace(id: string, updates: UpdatePlace): Observable<IPlace | null> {
+  updatePlace(id: string, updates: UpdatePlace): Observable<IPlace> {
     const place = this.trip()?.places().get(id);
-    if (!place) return of(null);
-    if (!hasChanges(place, updates)) return of(place.toJSON());
+    if (!place) return throwError(() => new Error('Cannot update place: Place missing.'));
+    if (!hasChanges(place, updates)) return EMPTY;
 
     return this.patchAndPersist<IPlace, UpdatePlace>(
       `places/${id}`,
@@ -558,12 +545,11 @@ export class TripService {
 
   // ── VISITS ────────────────────────────────────────────────────────────────
 
-  addVisit(placeId: string): Observable<Visit | null> {
+  addVisit(placeId: string): Observable<Visit> {
     const currentTrip = this.trip();
     const currentPlan = this.plan();
     if (!currentTrip || !currentPlan || !currentTrip.places().has(placeId)) {
-      console.error('Cannot add visit: Trip, Plan, or Place missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add visit: Trip, Plan, or Place missing.'));
     }
     const place = currentTrip.places().get(placeId);
     const newVisitData: NewVisit = { place_id: placeId, plan_id: currentPlan.id, nights: 0, included: true };
@@ -573,14 +559,13 @@ export class TripService {
       (saved) => currentPlan.addVisit(new Visit(saved, this)),
       { message: `${place?.name()} added to plan.` }
     ).pipe(
-      map(saved => new Visit(saved, this)),
-      catchError(() => of(null))
+      map(saved => new Visit(saved, this))
     );
   }
 
   removeVisit(visit: Visit): Observable<void> {
     const currentPlan = this.plan();
-    if (!currentPlan) return of(undefined);
+    if (!currentPlan) return throwError(() => new Error('Cannot remove visit: Plan missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`visits/${visit.id}`),
@@ -594,11 +579,11 @@ export class TripService {
     );
   }
 
-  updateVisit(id: string, updates: UpdateVisit): Observable<IVisit | null> {
+  updateVisit(id: string, updates: UpdateVisit): Observable<IVisit> {
     const visit = this.plan()?.visits().get(id);
-    if (!visit) return of(null);
-    if (!hasChanges(visit, updates)) return of(visit.toJSON());
-
+    if (!visit) return throwError(() => new Error('Cannot update visit: Visit not found.'));
+    if (!hasChanges(visit, updates)) return EMPTY;
+  
     return this.patchAndPersist<IVisit, UpdateVisit>(
       `visits/${id}`,
       updates,
@@ -611,12 +596,12 @@ export class TripService {
     return JSON.stringify([[source.lng, source.lat], [target.lng, target.lat]]);
   }
 
-  addRoute(sourceId: string, targetId: string, type: RouteType, distance?: number, duration?: number, estimated_cost?: number): Observable<Route | null> {
+  addRoute(sourceId: string, targetId: string, type: RouteType, distance?: number, duration?: number, estimated_cost?: number): Observable<Route> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(null);
+  if (!currentTrip) return throwError(() => new Error('Cannot add route: Trip missing.'));
     const source = currentTrip.places().get(sourceId);
     const target = currentTrip.places().get(targetId);
-    if (!source || !target) return of(null);
+    if (!source || !target) return throwError(() => new Error('Cannot add route: Source or target place missing.'));
 
     const existingRoute = Array.from(currentTrip.routes().values())
       .find(r => r.sourceId === sourceId && r.targetId === targetId && r.type() === type);
@@ -648,8 +633,7 @@ export class TripService {
           (saved) => currentTrip.addRoute(new Route(saved, this)),
           { message: `Route from ${source.name()} to ${target.name()} added.` }
         ).pipe(
-          map(saved => new Route(saved, this)),
-          catchError(() => of(null))
+          map(saved => new Route(saved, this))
         );
       })
     );
@@ -657,7 +641,7 @@ export class TripService {
 
   removeRoute(route: Route): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove route: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`routes/${route.id}`),
@@ -671,10 +655,10 @@ export class TripService {
     );
   }
 
-  updateRoute(id: string, updates: UpdateRoute): Observable<IRoute | null> {
+  updateRoute(id: string, updates: UpdateRoute): Observable<IRoute> {
     const route = this.trip()?.routes().get(id);
-    if (!route) return of(null);
-    if (!hasChanges(route, updates)) return of(route.toJSON());
+    if (!route) return throwError(() => new Error('Cannot update route: Route not found.'));
+    if (!hasChanges(route, updates)) return EMPTY;
 
     const needsEnrichment = !!(updates.type && LAND_MODES.includes(updates.type) && !LAND_MODES.includes(route.type()));
     const enrichment$: Observable<UpdateRoute> = needsEnrichment
@@ -690,11 +674,7 @@ export class TripService {
             { message: 'Route updated.' }
           )
         }
-      ),
-      catchError((err) => {
-        console.error('Update failed:', err);
-        return of(null);
-      })
+      )
     );
   }
 
@@ -720,15 +700,14 @@ export class TripService {
 
   // ── TRAVERSES ─────────────────────────────────────────────────────────────
 
-  addTraverse(sourceVisitId: string, targetVisitId: string, routeId: string, priority: number): Observable<Traverse | null> {
+  addTraverse(sourceVisitId: string, targetVisitId: string, routeId: string, priority: number): Observable<Traverse> {
     const currentTrip = this.trip();
     const currentPlan = this.plan();
     if (!currentTrip || !currentPlan ||
         !currentTrip.routes().has(routeId) ||
         !currentPlan.visits().has(sourceVisitId) ||
         !currentPlan.visits().has(targetVisitId)) {
-      console.error('Cannot add traverse: Trip, Plan, Route, or connecting Visits missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add traverse: Trip, Plan, Route, or connecting Visits missing.'));
     }
 
     const newTraverseData: NewTraverse = {
@@ -744,14 +723,13 @@ export class TripService {
       this.apiService.post<ITraverse>('traverses', newTraverseData),
       (saved) => currentPlan.addTraverse(new Traverse(saved, this))
     ).pipe(
-      map(saved => new Traverse(saved, this)),
-      catchError(() => of(null))
+      map(saved => new Traverse(saved, this))
     );
   }
 
   removeTraverse(traverse: Traverse): Observable<void> {
     const currentPlan = this.plan();
-    if (!currentPlan) return of(undefined);
+    if (!currentPlan) return throwError(() => new Error('Cannot remove traverse: Plan missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`traverses/${traverse.id}`),
@@ -759,10 +737,10 @@ export class TripService {
     );
   }
 
-  updateTraverse(id: string, updates: UpdateTraverse): Observable<ITraverse | null> {
+  updateTraverse(id: string, updates: UpdateTraverse): Observable<ITraverse> {
     const traverse = this.plan()?.traverses().get(id);
-    if (!traverse) return of(null);
-    if (!hasChanges(traverse, updates)) return of(traverse.toJSON());
+    if (!traverse) return throwError(() => new Error(`Traverse ${id} not found`));
+    if (!hasChanges(traverse, updates)) return EMPTY;
 
     return this.patchAndPersist<ITraverse, UpdateTraverse>(
       `traverses/${id}`,
@@ -773,11 +751,10 @@ export class TripService {
 
   // ── ACTIVITIES ────────────────────────────────────────────────────────────
 
-  addActivity(placeId: string, description: string = ''): Observable<Activity | null> {
+  addActivity(placeId: string, description: string = ''): Observable<Activity> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.places().has(placeId)) {
-      console.error('Cannot add activity: Trip or Place missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add activity: Trip or Place missing.'));
     }
     const newActivityData: NewActivity = {
       place_id: placeId, trip_id: currentTrip.id,
@@ -789,14 +766,13 @@ export class TripService {
       (saved) => currentTrip.addActivity(new Activity(saved, this)),
       { message: 'Activity added.' }
     ).pipe(
-      map(saved => new Activity(saved, this)),
-      catchError(() => of(null))
+      map(saved => new Activity(saved, this))
     );
   }
 
   removeActivity(activity: Activity): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove activity: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`activities/${activity.id}`),
@@ -805,10 +781,10 @@ export class TripService {
     );
   }
 
-  updateActivity(id: string, updates: UpdateActivity): Observable<IActivity | null> {
+  updateActivity(id: string, updates: UpdateActivity): Observable<IActivity> {
     const activity = this.trip()?.activities().get(id);
-    if (!activity) return of(null);
-    if (!hasChanges(activity, updates)) return of(activity.toJSON());
+    if (!activity) return throwError(() => new Error(`Activity ${id} not found`));
+    if (!hasChanges(activity, updates)) return EMPTY;
 
     return this.patchAndPersist<IActivity, UpdateActivity>(
       `activities/${id}`,
@@ -833,11 +809,10 @@ export class TripService {
 
   // ── PLACE NOTES ───────────────────────────────────────────────────────────
 
-  addPlaceNote(placeId: string, description: string = ''): Observable<PlaceNote | null> {
+  addPlaceNote(placeId: string, description: string = ''): Observable<PlaceNote> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.places().has(placeId)) {
-      console.error('Cannot add place note: Trip or Place missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add place note: Trip or Place missing.'));
     }
     const newPlaceNoteData: NewPlaceNote = {
       place_id: placeId, trip_id: currentTrip.id,
@@ -849,14 +824,13 @@ export class TripService {
       (saved) => currentTrip.addPlaceNote(new PlaceNote(saved, this)),
       { message: 'Note added.' }
     ).pipe(
-      map(saved => new PlaceNote(saved, this)),
-      catchError(() => of(null))
+      map(saved => new PlaceNote(saved, this))
     );
   }
 
   removePlaceNote(placeNote: PlaceNote): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove place note: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`place_notes/${placeNote.id}`),
@@ -865,10 +839,10 @@ export class TripService {
     );
   }
 
-  updatePlaceNote(id: string, updates: UpdatePlaceNote): Observable<IPlaceNote | null> {
+  updatePlaceNote(id: string, updates: UpdatePlaceNote): Observable<IPlaceNote> {
     const placeNote = this.trip()?.placeNotes().get(id);
-    if (!placeNote) return of(null);
-    if (!hasChanges(placeNote, updates)) return of(placeNote.toJSON());
+    if (!placeNote) return throwError(() => new Error(`Place note ${id} not found`));
+    if (!hasChanges(placeNote, updates)) return EMPTY;
 
     return this.patchAndPersist<IPlaceNote, UpdatePlaceNote>(
       `place_notes/${id}`,
@@ -893,11 +867,10 @@ export class TripService {
 
   // ── COUNTRY NOTES ─────────────────────────────────────────────────────────
 
-  addCountryNote(countryId: string, description: string = ''): Observable<CountryNote | null> {
+  addCountryNote(countryId: string, description: string = ''): Observable<CountryNote> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.countries().has(countryId)) {
-      console.error('Cannot add country note: Trip or Country missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add country note: Trip or Country missing.'));
     }
     const newCountryNoteData: NewCountryNote = {
       country_id: countryId, trip_id: currentTrip.id,
@@ -909,14 +882,13 @@ export class TripService {
       (saved) => currentTrip.addCountryNote(new CountryNote(saved, this)),
       { message: 'Country note added.' }
     ).pipe(
-      map(saved => new CountryNote(saved, this)),
-      catchError(() => of(null))
+      map(saved => new CountryNote(saved, this))
     );
   }
 
   removeCountryNote(countryNote: CountryNote): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove country note: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`country_notes/${countryNote.id}`),
@@ -925,10 +897,10 @@ export class TripService {
     );
   }
 
-  updateCountryNote(id: string, updates: UpdateCountryNote): Observable<ICountryNote | null> {
+  updateCountryNote(id: string, updates: UpdateCountryNote): Observable<ICountryNote> {
     const countryNote = this.trip()?.countryNotes().get(id);
-    if (!countryNote) return of(null);
-    if (!hasChanges(countryNote, updates)) return of(countryNote.toJSON());
+    if (!countryNote) return throwError(() => new Error(`Country note ${id} not found`));
+    if (!hasChanges(countryNote, updates)) return EMPTY;
 
     return this.patchAndPersist<ICountryNote, UpdateCountryNote>(
       `country_notes/${id}`,
@@ -953,11 +925,10 @@ export class TripService {
 
   // ── ROUTE NOTES ───────────────────────────────────────────────────────────
 
-  addRouteNote(routeId: string, description: string = ''): Observable<RouteNote | null> {
+  addRouteNote(routeId: string, description: string = ''): Observable<RouteNote> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.routes().has(routeId)) {
-      console.error('Cannot add route note: Trip or Route missing.');
-      return of(null);
+      return throwError(() => new Error('Cannot add route note: Trip or Route missing.'));
     }
     const newRouteNoteData: NewRouteNote = {
       route_id: routeId, trip_id: currentTrip.id, description
@@ -968,14 +939,13 @@ export class TripService {
       (saved) => currentTrip.addRouteNote(new RouteNote(saved, this)),
       { message: 'Route note added.' }
     ).pipe(
-      map(saved => new RouteNote(saved, this)),
-      catchError(() => of(null))
+      map(saved => new RouteNote(saved, this))
     );
   }
 
   removeRouteNote(routeNote: RouteNote): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove route note: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`route_notes/${routeNote.id}`),
@@ -984,10 +954,10 @@ export class TripService {
     );
   }
 
-  updateRouteNote(id: string, updates: UpdateRouteNote): Observable<IRouteNote | null> {
+  updateRouteNote(id: string, updates: UpdateRouteNote): Observable<IRouteNote> {
     const routeNote = this.trip()?.routeNotes().get(id);
-    if (!routeNote) return of(null);
-    if (!hasChanges(routeNote, updates)) return of(routeNote.toJSON());
+    if (!routeNote) return throwError(() => new Error(`Route note ${id} not found`));
+    if (!hasChanges(routeNote, updates)) return EMPTY;
 
     return this.patchAndPersist<IRouteNote, UpdateRouteNote>(
       `route_notes/${id}`,
@@ -1012,23 +982,22 @@ export class TripService {
 
   // ── EXPENSES ──────────────────────────────────────────────────────────────
 
-  addExpense(payload: NewExpense): Observable<Expense | null> {
+  addExpense(payload: NewExpense): Observable<Expense> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(null);
+    if (!currentTrip) return throwError(() => new Error('Cannot add expense: Trip missing.'));
 
     return this.persist(
       this.apiService.post<IExpense>('expenses', payload),
       (saved) => currentTrip.addExpense(new Expense(saved, this)),
       { message: 'Payment added.' }
     ).pipe(
-      map(saved => new Expense(saved, this)),
-      catchError(() => of(null))
+      map(saved => new Expense(saved, this))
     );
   }
 
   removeExpense(expense: Expense): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove expense: Trip missing.'));
 
     return this.persist(
       this.apiService.delete<void>(`expenses/${expense.id}`),
@@ -1037,10 +1006,10 @@ export class TripService {
     );
   }
 
-  updateExpense(id: string, updates: UpdateExpense): Observable<IExpense | null> {
+  updateExpense(id: string, updates: UpdateExpense): Observable<IExpense> {
     const expense = this.trip()?.expenses().get(id);
-    if (!expense) return of(null);
-    if (!hasChanges(expense, updates)) return of(expense.toJSON());
+    if (!expense) return throwError(() => new Error(`Expense ${id} not found`));
+    if (!hasChanges(expense, updates)) return EMPTY;
 
     return this.patchAndPersist<IExpense, UpdateExpense>(
       `expenses/${id}`,
@@ -1071,11 +1040,11 @@ export class TripService {
 
   // ── PLACE BOOKINGS ────────────────────────────────────────────────────────
 
-  addPlaceBooking(placeId: string): Observable<PlaceBooking | null> {
+  addPlaceBooking(placeId: string): Observable<PlaceBooking> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.places().has(placeId)) {
       console.error('Cannot add place booking: Trip or Place missing.');
-      return of(null);
+      return throwError(() => new Error(`Cannot add place booking: Trip or Place missing.`));
     }
     const place = currentTrip.places().get(placeId);
     const payload: NewPlaceBooking = {
@@ -1089,37 +1058,36 @@ export class TripService {
       (saved) => currentTrip.addPlaceBooking(new PlaceBooking(saved, this)),
       { message: `Booking added for ${place?.name()}.` }
     ).pipe(
-      map(saved => new PlaceBooking(saved, this)),
-      catchError(() => of(null))
+      map(saved => new PlaceBooking(saved, this))
     );
   }
 
   removePlaceBooking(booking: PlaceBooking): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove place booking: Trip missing.'));
+
+    const request$ = this.apiService.delete<void>(`place_bookings/${booking.id}`).pipe(
+      catchError(err => {
+        if (err.status !== 409) return throwError(() => err);
+        this.notifierService.notify(
+          err.error?.message ?? 'Cannot delete booking — payments are linked to it. Remove them first.',
+          true
+        );
+        return EMPTY;
+      })
+    );
 
     return this.persist(
-      this.apiService.delete<void>(`place_bookings/${booking.id}`),
+      request$,
       () => currentTrip.removePlaceBooking(booking),
       { message: 'Booking removed.' }
-    ).pipe(
-      catchError(err => {
-        if (err.status === 409) {
-          this.notifierService.notify(
-            err.error?.message ?? 'Cannot delete booking — payments are linked to it. Remove them first.',
-            true
-          );
-          return EMPTY;
-        }
-        return throwError(() => err);
-      })
     );
   }
 
-  updatePlaceBooking(id: string, updates: UpdatePlaceBooking): Observable<IPlaceBooking | null> {
+  updatePlaceBooking(id: string, updates: UpdatePlaceBooking): Observable<IPlaceBooking> {
     const booking = this.trip()?.placeBookings().get(id);
-    if (!booking) return of(null);
-    if (!hasChanges(booking, updates)) return of(booking.toJSON());
+    if (!booking) return throwError(() => new Error(`Place booking ${id} not found`));
+    if (!hasChanges(booking, updates)) return EMPTY;
 
     return this.patchAndPersist<IPlaceBooking, UpdatePlaceBooking>(
       `place_bookings/${id}`,
@@ -1133,7 +1101,7 @@ export class TripService {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.places().has(placeId)) {
       console.error('Cannot fetch place booking details: Trip or Place missing.');
-      return of([]);
+      return throwError(() => new Error('Cannot fetch place booking details: Trip or Place missing.'));
     }
 
     return this.persist(
@@ -1150,11 +1118,11 @@ export class TripService {
 
   // ── ROUTE BOOKINGS ────────────────────────────────────────────────────────
 
-  addRouteBooking(routeId: string): Observable<RouteBooking | null> {
+  addRouteBooking(routeId: string): Observable<RouteBooking> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.routes().has(routeId)) {
       console.error('Cannot add route booking: Trip or Route missing.');
-      return of(null);
+      return throwError(() => new Error(`Route ${routeId} not found`));
     }
     const route = currentTrip.routes().get(routeId);
     const payload: NewRouteBooking = {
@@ -1169,37 +1137,36 @@ export class TripService {
       (saved) => currentTrip.addRouteBooking(new RouteBooking(saved, this)),
       { message: 'Route booking added.' }
     ).pipe(
-      map(saved => new RouteBooking(saved, this)),
-      catchError(() => of(null))
+      map(saved => new RouteBooking(saved, this))
     );
   }
 
   removeRouteBooking(booking: RouteBooking): Observable<void> {
     const currentTrip = this.trip();
-    if (!currentTrip) return of(undefined);
+    if (!currentTrip) return throwError(() => new Error('Cannot remove route booking: Trip missing.'));
+
+    const request$ = this.apiService.delete<void>(`route_bookings/${booking.id}`).pipe(
+      catchError(err => {
+        if (err.status !== 409) return throwError(() => err);
+        this.notifierService.notify(
+          err.error?.message ?? 'Cannot delete booking — payments are linked to it. Remove them first.',
+          true
+        );
+        return EMPTY;
+      })
+    );
 
     return this.persist(
-      this.apiService.delete<void>(`route_bookings/${booking.id}`),
+      request$,
       () => currentTrip.removeRouteBooking(booking),
       { message: 'Route booking removed.' }
-    ).pipe(
-      catchError(err => {
-        if (err.status === 409) {
-          this.notifierService.notify(
-            err.error?.message ?? 'Cannot delete booking — payments are linked to it. Remove them first.',
-            true
-          );
-          return EMPTY;
-        }
-        return throwError(() => err);
-      })
     );
   }
 
-  updateRouteBooking(id: string, updates: UpdateRouteBooking): Observable<IRouteBooking | null> {
+  updateRouteBooking(id: string, updates: UpdateRouteBooking): Observable<IRouteBooking> {
     const booking = this.trip()?.routeBookings().get(id);
-    if (!booking) return of(null);
-    if (!hasChanges(booking, updates)) return of(booking.toJSON());
+    if (!booking) return throwError(() => new Error(`Route booking ${id} not found`));
+    if (!hasChanges(booking, updates)) return EMPTY;
 
     return this.patchAndPersist<IRouteBooking, UpdateRouteBooking>(
       `route_bookings/${id}`,
@@ -1212,8 +1179,7 @@ export class TripService {
   fetchRouteBookingDetails(routeId: string): Observable<IRouteBooking[]> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.routes().has(routeId)) {
-      console.error('Cannot fetch route booking details: Trip or Route missing.');
-      return of([]);
+      return throwError(() => new Error('Cannot fetch route booking details: Trip or Route missing.'));
     }
 
     return this.persist(
