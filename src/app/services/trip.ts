@@ -30,6 +30,8 @@ import {Expense, IExpense, NewExpense, UpdateExpense} from '../models/expense';
 import {IPlaceBooking, NewPlaceBooking, PlaceBooking, UpdatePlaceBooking} from '../models/place-booking';
 import {IRouteBooking, NewRouteBooking, RouteBooking, UpdateRouteBooking} from '../models/route-booking';
 import { NavigationService } from './navigation';
+import { hasChanges } from '../utils/changes';
+
 
 export type ExpenseOwnerType =
   | 'activity'
@@ -311,6 +313,8 @@ export class TripService {
   updateTrip(id: string, updates: UpdateTrip): Observable<ITrip | null> {
     const trip = this.trips().find(t => t.id === id);
     if (!trip) return of(null);
+    if (!hasChanges(trip, updates)) return of(null); // TODO Check if returning null is OK.
+
 
     return this.patchAndPersist<ITrip, UpdateTrip>(
       `trips/${id}`,
@@ -331,6 +335,7 @@ export class TripService {
       console.warn('no user trip found for id', id);
       return of(null);
     }
+    if (!hasChanges(userTrip, updates)) return of(null); // TODO Check if returning null is OK.
 
     return this.patchAndPersist<IUserTrip, UpdateUserTrip>(
       `trip_members/${id}`,
@@ -437,6 +442,7 @@ export class TripService {
 
     const currentPlan = this.plan();
     if (currentPlan && currentPlan.id === id) {
+      if (!hasChanges(currentPlan, updates)) return;
       currentPlan.update(updates);
     }
     this.apiService.fireAndForget(`plans/${id}`, updates);
@@ -445,6 +451,8 @@ export class TripService {
   updatePlan(id: string, updates: UpdatePlan): Observable<IPlan | null> {
     const plan = this.plans().find(p => p.id === id);
     if (!plan) return of(null);
+    if (!hasChanges(plan, updates)) return of(null); // TODO Check if returning null is OK.
+
 
     return this.patchAndPersist<IPlan, UpdatePlan>(
       `plans/${id}`,
@@ -457,6 +465,7 @@ export class TripService {
   updateCurrentPlan(updates: UpdatePlan): Observable<IPlan | null> {
     const plan = this.plan();
     if (!plan) return of(null);
+    if (!hasChanges(plan, updates)) return of(null); // TODO Check if returning null is OK.
 
     return this.patchAndPersist<IPlan, UpdatePlan>(
       `plans/${plan.id}`,
@@ -471,6 +480,7 @@ export class TripService {
   updateCountry(id: string, updates: UpdateCountry): Observable<ICountry | null> {
     const country = this.trip()?.countries().get(id);
     if (!country) return of(null);
+    if (!hasChanges(country, updates)) return of(null); // TODO Check if returning null is OK.
 
     return this.patchAndPersist<ICountry, UpdateCountry>(
       `trip_countries/${this.trip()!.id}|${id}`,
@@ -536,6 +546,7 @@ export class TripService {
   updatePlace(id: string, updates: UpdatePlace): Observable<IPlace | null> {
     const place = this.trip()?.places().get(id);
     if (!place) return of(null);
+    if (!hasChanges(place, updates)) return of(place.toJSON());
 
     return this.patchAndPersist<IPlace, UpdatePlace>(
       `places/${id}`,
@@ -586,6 +597,7 @@ export class TripService {
   updateVisit(id: string, updates: UpdateVisit): Observable<IVisit | null> {
     const visit = this.plan()?.visits().get(id);
     if (!visit) return of(null);
+    if (!hasChanges(visit, updates)) return of(visit.toJSON());
 
     return this.patchAndPersist<IVisit, UpdateVisit>(
       `visits/${id}`,
@@ -662,6 +674,7 @@ export class TripService {
   updateRoute(id: string, updates: UpdateRoute): Observable<IRoute | null> {
     const route = this.trip()?.routes().get(id);
     if (!route) return of(null);
+    if (!hasChanges(route, updates)) return of(route.toJSON());
 
     const needsEnrichment = !!(updates.type && LAND_MODES.includes(updates.type) && !LAND_MODES.includes(route.type()));
     const enrichment$: Observable<UpdateRoute> = needsEnrichment
@@ -749,6 +762,7 @@ export class TripService {
   updateTraverse(id: string, updates: UpdateTraverse): Observable<ITraverse | null> {
     const traverse = this.plan()?.traverses().get(id);
     if (!traverse) return of(null);
+    if (!hasChanges(traverse, updates)) return of(traverse.toJSON());
 
     return this.patchAndPersist<ITraverse, UpdateTraverse>(
       `traverses/${id}`,
@@ -794,6 +808,7 @@ export class TripService {
   updateActivity(id: string, updates: UpdateActivity): Observable<IActivity | null> {
     const activity = this.trip()?.activities().get(id);
     if (!activity) return of(null);
+    if (!hasChanges(activity, updates)) return of(activity.toJSON());
 
     return this.patchAndPersist<IActivity, UpdateActivity>(
       `activities/${id}`,
@@ -853,6 +868,7 @@ export class TripService {
   updatePlaceNote(id: string, updates: UpdatePlaceNote): Observable<IPlaceNote | null> {
     const placeNote = this.trip()?.placeNotes().get(id);
     if (!placeNote) return of(null);
+    if (!hasChanges(placeNote, updates)) return of(placeNote.toJSON());
 
     return this.patchAndPersist<IPlaceNote, UpdatePlaceNote>(
       `place_notes/${id}`,
@@ -912,6 +928,7 @@ export class TripService {
   updateCountryNote(id: string, updates: UpdateCountryNote): Observable<ICountryNote | null> {
     const countryNote = this.trip()?.countryNotes().get(id);
     if (!countryNote) return of(null);
+    if (!hasChanges(countryNote, updates)) return of(countryNote.toJSON());
 
     return this.patchAndPersist<ICountryNote, UpdateCountryNote>(
       `country_notes/${id}`,
@@ -970,6 +987,7 @@ export class TripService {
   updateRouteNote(id: string, updates: UpdateRouteNote): Observable<IRouteNote | null> {
     const routeNote = this.trip()?.routeNotes().get(id);
     if (!routeNote) return of(null);
+    if (!hasChanges(routeNote, updates)) return of(routeNote.toJSON());
 
     return this.patchAndPersist<IRouteNote, UpdateRouteNote>(
       `route_notes/${id}`,
@@ -1022,6 +1040,7 @@ export class TripService {
   updateExpense(id: string, updates: UpdateExpense): Observable<IExpense | null> {
     const expense = this.trip()?.expenses().get(id);
     if (!expense) return of(null);
+    if (!hasChanges(expense, updates)) return of(expense.toJSON());
 
     return this.patchAndPersist<IExpense, UpdateExpense>(
       `expenses/${id}`,
@@ -1100,6 +1119,7 @@ export class TripService {
   updatePlaceBooking(id: string, updates: UpdatePlaceBooking): Observable<IPlaceBooking | null> {
     const booking = this.trip()?.placeBookings().get(id);
     if (!booking) return of(null);
+    if (!hasChanges(booking, updates)) return of(booking.toJSON());
 
     return this.patchAndPersist<IPlaceBooking, UpdatePlaceBooking>(
       `place_bookings/${id}`,
@@ -1179,6 +1199,7 @@ export class TripService {
   updateRouteBooking(id: string, updates: UpdateRouteBooking): Observable<IRouteBooking | null> {
     const booking = this.trip()?.routeBookings().get(id);
     if (!booking) return of(null);
+    if (!hasChanges(booking, updates)) return of(booking.toJSON());
 
     return this.patchAndPersist<IRouteBooking, UpdateRouteBooking>(
       `route_bookings/${id}`,
