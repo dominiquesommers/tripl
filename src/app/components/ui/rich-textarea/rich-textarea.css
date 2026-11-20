@@ -4,6 +4,7 @@
   position: relative;
   width: 100%;
   transition: all 0.15s ease;
+  overflow: visible;
 }
 
 /* ── Status Bubble — center top, shows awaiting paste ────── */
@@ -88,8 +89,9 @@
 /* ── Editor ──────────────────────────────────────────────── */
 .editor {
   font-size: 16px;
-  transform: scale(0.875);
-  transform-origin: left;
+  zoom: 0.875;
+  /* transform: scale(0.875);
+  transform-origin: top left; */
   line-height: 1.6;
   color: #efeff4;
   outline: none;

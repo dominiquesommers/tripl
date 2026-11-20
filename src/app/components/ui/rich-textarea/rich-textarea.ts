@@ -1,5 +1,5 @@
 import {
-  Component, input, output, signal, computed,
+  Component, input, output, signal, computed, afterNextRender, Injector,
   ElementRef, ViewChild, HostListener, ViewEncapsulation, inject
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -39,6 +39,7 @@ const MD_PATTERNS = [
 export class RichTextarea {
 
   private sanitizer = inject(DomSanitizer);
+  private injector = inject(Injector);
 
   // ── Inputs / Outputs ──────────────────────────────────────
   value = input<string>('');
@@ -92,15 +93,13 @@ export class RichTextarea {
   }
 
   onEditorFocus() {
-    if (!this.isFocused()) {
-      this.isFocused.set(true);
-      setTimeout(() => {
-        if (this.editorEl) {
-          this.editorEl.nativeElement.innerHTML = this.renderToEditorHtml(this.value());
-          this.placeCursorAtEnd();
-        }
-      }, 0);
-    }
+    if (this.isFocused()) return;
+    this.isFocused.set(true);
+    afterNextRender(() => {
+      this.editorEl.nativeElement.innerHTML = this.renderToEditorHtml(this.value());
+      this.editorEl.nativeElement.focus();
+      this.placeCursorAtEnd();
+    }, { injector: this.injector });
   }
 
   onEditorBlur(event: FocusEvent) {
