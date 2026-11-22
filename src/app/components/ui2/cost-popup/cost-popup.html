@@ -43,10 +43,25 @@
 
     <div class="remaining-wrapper" [class.expanded]="showRemainingRow()">
       <div class="remaining-inner">
-        <div class="row banner" [class.overspend]="isOverspend()">
+        <button
+          type="button"
+          class="row banner"
+          [class.overspend]="isOverspend()"
+          [class.interactive]="canSettle()"
+          [disabled]="!canSettle()"
+          [title]="bannerTitle()"
+          (click)="settleRemaining()">
           <span class="label">{{ isOverspend() ? 'Overspend' : 'Remaining' }}</span>
-          <span class="amount">€ {{ remainingAbsDisplay() }}</span>
-        </div>
+          <span class="amount">
+            @if (canSettle()) {
+              <lucide-icon
+                [name]="isOverspend() ? 'arrow-up-to-line' : 'plus'"
+                [size]="13">
+              </lucide-icon>
+            }
+            € {{ remainingAbsDisplay() }}
+          </span>
+        </button>
       </div>
     </div>
   </div>
@@ -57,13 +72,6 @@
       <div class="row">
         <span class="label">Payments</span>
         <div class="header-actions">
-          <button
-            class="icon-btn"
-            (click)="addFullPayment()"
-            [disabled]="remaining() == null || remaining()! <= 0"
-            title="Add remaining payment">
-            <lucide-icon name="banknote" [size]="18"></lucide-icon>
-          </button>
           <button class="icon-btn" (click)="addNew()" title="Add payment">
             <lucide-icon name="plus" [size]="18"></lucide-icon>
           </button>

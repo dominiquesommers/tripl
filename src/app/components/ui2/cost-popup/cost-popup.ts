@@ -62,14 +62,6 @@ export class CostPopup {
     this.isDerived() ? this.paidAmount() : this.actualCost()
   );
 
-  isOverpaid = computed(() => {
-    const total = this.actualCost();
-    if (total == null) return false;
-    const paid = Math.round(this.paidAmount() * 100) / 100;
-    const rounded = Math.round(total * 100) / 100;
-    return paid > rounded;
-  });
-
   // positive = still owed, negative = overpaid, null = no total to compare against yet
   remaining = computed(() => {
     const total = this.displayedTotal();
@@ -203,10 +195,34 @@ export class CostPopup {
   }
 
   // ─── Expenses ─────────────────────────────────────────────
+  canSettle = computed(() =>
+    !this.actualReadonly() && !this.aggregate() && (this.remaining() ?? 0) !== 0
+  );
+
+  bannerTitle = computed(() => {
+    if (!this.canSettle()) return '';
+    return this.isOverspend()
+      ? 'Increase actual cost to match payments'
+      : 'Add remaining payment';
+  });
+
   addFullPayment() {
     const remaining = this.remaining();
     if (remaining === null || remaining <= 0) return;
     this.createExpense(remaining);
+  }
+
+  settleRemaining() {
+    if (!this.canSettle()) return;
+    const remaining = this.remaining()!;
+
+    if (remaining > 0) {
+      // underspend: create an expense for the remaining amount to bring actual up to paid
+      this.createExpense(remaining);
+    } else {
+      // overspend: increase the actual cost down to what's been paid
+      this.saveActual.emit(Math.round(this.paidAmount() * 100) / 100);
+    }
   }
 
   addNew() {

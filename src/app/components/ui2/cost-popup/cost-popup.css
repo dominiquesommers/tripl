@@ -14,7 +14,7 @@
 
 /* ── Totals block ───────────────────────────────────────── */
 .totals {
-  padding: 8px 0px 8px 12px;
+  padding: 8px 2px 8px 12px;
   flex-shrink: 0;
 }
 
@@ -124,18 +124,22 @@
 .actual-input-wrap .step-btn:hover { opacity: 1; color: #3b82f6; }
 
 .row.banner {
-  padding-right: 18px;
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  text-align: left;
+  padding: 3px 4px 3px 3px !important;
+  border-radius: 4px;
 }
+.row.banner:disabled { cursor: default; }
+.row.banner.interactive { cursor: pointer; transition: background 0.15s ease; }
+.row.banner.interactive:hover { background: rgba(255, 255, 255, 0.06); }
+.row.banner .amount { display: inline-flex; align-items: center; gap: 4px; }
 .row.banner .label { color: rgba(245, 158, 11, 0.9); font-size: 11px; }
 .row.banner .amount { color: rgba(245, 158, 11, 0.9); font-weight: 600; font-size: 12px; }
-
-.row.banner.overspend {
-  /* background: rgba(168, 85, 247, 0.15); */
-}
 .row.banner.overspend .label,
-.row.banner.overspend .amount {
-  color: #d8b4fe;
-}
+.row.banner.overspend .amount { color: #d8b4fe; }
 
 .remaining-wrapper {
   display: grid;
@@ -144,6 +148,7 @@
 }
 .remaining-wrapper.expanded {
   grid-template-rows: 1fr;
+  margin: 0px 10px 0px -3px;
 }
 .remaining-inner {
   overflow: hidden;
@@ -189,7 +194,7 @@
   overflow-y: auto;
   flex: 1;
   min-height: 0;
-  margin-right: -12px;
+  margin-right: -6px;
   margin-left: -4px;
   display: flex;
   flex-direction: column;
