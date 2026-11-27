@@ -140,22 +140,25 @@
   bottom: -1.5px;
   left: 50%;
   transform: translateX(-50%);
-  width: 11px;
+  width: 13px;
   height: 5px;
-  /*border-radius: 50%;*/
+  display: flex;
+  overflow: hidden;
   border-radius: 5px;
   border: 1px solid rgba(30, 30, 32, 0.68);
   z-index: 5; /* Ensure it stays above the hover background */
 }
 
-/* Status colors */
-/*.status-indicator.paid { background-color: #22c55e; }*/
-/*.status-indicator.pending { background-color: #f59e0b; }*/
-/*.status-indicator.unbooked { background-color: #ef4444; }*/
-.status-indicator.paid { background-color: rgba(34, 197, 94, 0.95); }
-.status-indicator.layover { background-color: rgba(163, 163, 163, 0.95); }
-.status-indicator.pending { background-color: rgba(245, 158, 11, 0.95); }
-.status-indicator.unbooked { background-color: rgba(239, 68, 68, 0.95); }
+/* One segment per run of nights with the same status; flex-grow is set inline (= number of nights). */
+.status-segment {
+  flex: 1 1 0;
+  min-width: 2px;
+}
+
+.status-segment.paid     { background-color: rgba(34, 197, 94, 0.95); }
+/* .status-segment.free     { background-color: rgba(163, 163, 163, 0.95); } */
+.status-segment.pending  { background-color: rgba(245, 158, 11, 0.95); }
+.status-segment.unbooked { background-color: rgba(239, 68, 68, 0.95); }
 
 .night-count.active {
   background: #3b82f6 !important;

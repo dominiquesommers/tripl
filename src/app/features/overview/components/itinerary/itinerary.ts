@@ -103,10 +103,6 @@ export class Itinerary implements AfterViewInit {
     return ROUTE_COLORS[type as keyof typeof ROUTE_COLORS];
   }
 
-  getBookingStatus(obj: any): string {
-    return obj.bookingStatus();
-  }
-
   /**
    * Navigates to the details of a specific visit.
    * This will trigger the SidePanel to switch from 'Overview' to 'Place Details'.

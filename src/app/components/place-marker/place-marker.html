@@ -20,8 +20,13 @@
 
           {{ visit.nights() === 0 ? '·' : visit.nights() }}
 
-          @if (visit.nights() > 0 && visit.entryDate() !== null && visit.included()) {
-            <div class="status-indicator" [class]="getBookingStatus(visit)"></div>
+          @let segments = visit.indicatorSegments();
+          @if (segments.length) {
+            <div class="status-indicator">
+              @for (seg of segments; track $index) {
+                <div class="status-segment" [class]="seg.status" [style.flex-grow]="seg.nights"></div>
+              }
+            </div>
           }
         </span>
 

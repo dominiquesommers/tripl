@@ -59,10 +59,6 @@ export class PlaceMarker {
   uiService = inject(UiService);
   tripService = inject(TripService);
 
-  getBookingStatus(visit: Visit) {
-    return visit.bookingStatus();
-  }
-
   async handleVisitClick(event: MouseEvent, visit: Visit) {
     event.stopPropagation();
     const state = this.uiService.drawingState();

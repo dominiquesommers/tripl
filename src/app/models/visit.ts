@@ -4,6 +4,7 @@ import {TripService} from '../services/trip';
 import {Traverse} from './traverse';
 import {CostBreakdown, CostComparison} from './cost';
 import { parseUTCDate, daysBetween, clampDate, formatDate } from '../utils/dates';
+import { todayUtc } from '../utils/today';
 
 
 export interface IVisit {
@@ -16,6 +17,17 @@ export interface IVisit {
 
 export type NewVisit = Omit<IVisit, 'id'>;
 export type UpdateVisit = Partial<Pick<IVisit, 'nights' | 'included'>>;
+
+const DAY_MS = 86_400_000;
+
+/** Status of a single night of a visit. */
+export type NightStatus = 'paid' | 'free' | 'pending' | 'unbooked';
+
+/** When several sources cover the same night, the one with the highest rank wins. */
+const COVERAGE_RANK: Record<NightStatus, number> = { unbooked: 0, pending: 1, free: 2, paid: 3 };
+
+/** When summarising a visit, the most urgent (needs attention) night wins. */
+const URGENCY_RANK: Record<NightStatus, number> = { free: 0, paid: 1, pending: 2, unbooked: 3 };
 
 export class Visit {
   id: string;
@@ -268,7 +280,6 @@ export class Visit {
     const placeBookings = Array.from(this.tripService.trip()?.placeBookings().values() ?? [])
       .filter(b => {
         if (b.place_id !== this.place_id || !b.check_in() || !b.check_out()) return false;
-        // if (b.place_id !== this.place_id || !b.check_in() || !b.check_out() || !b.final_price()) return false;
         const bIn  = new Date(b.check_in()!  + 'T00:00:00Z');
         const bOut = new Date(b.check_out()! + 'T00:00:00Z');
         return bIn < exit && bOut > entry;
@@ -283,29 +294,77 @@ export class Visit {
     return bookings.length > 0 && bookings.every(b => b.isPaid());
   });
 
-  readonly bookingStatus = computed(() => {
-    if (!this.inItinerary()) return 'not-in-itinerary';
-    if (this.nights() === 0) return 'layover';
-    const activeRentals = this.activeRentalSources();
+  // ── Booking status ───────────────────────────────────────────────────────
 
-    const housingRentals = activeRentals.filter(rental => rental.includes_accommodation());
-    if (housingRentals.length > 0) {
-      const statuses = housingRentals.map(t => t.bookingStatus());
-      if (statuses.includes('paid')) return 'paid';
-      if (statuses.includes('pending')) return 'pending';
-      return 'unbooked';
+  /**
+   * One status per night of the visit, combining housing rentals and place bookings.
+   * Empty for layovers (0 nights) and visits that are not in the itinerary.
+   */
+  readonly nightStatuses = computed<NightStatus[]>(() => {
+    const entry = this.entryDate();
+    const nights = this.nights();
+    if (!entry || nights <= 0) return [];
+
+    const result: NightStatus[] = Array(nights).fill('unbooked');
+    const raise = (i: number, s: NightStatus) => {
+      if (COVERAGE_RANK[s] > COVERAGE_RANK[result[i]]) result[i] = s;
+    };
+
+    // Housing rentals. Assumed to cover the whole visit (they carry no dates of their own here).
+    for (const rental of this.activeRentalSources()) {
+      if (!rental.includes_accommodation()) continue;
+      const s = rental.bookingStatus() as NightStatus;
+      for (let i = 0; i < nights; i++) raise(i, s);
     }
 
-    if (!this.hasBookings()) return 'unbooked';
-    return this.allBookingsPaid() ? 'paid' : 'pending';
+    // Place bookings, matched per night.
+    const bookings = this.tripService.trip()?.placeBookings().values() ?? [];
+    for (const b of bookings) {
+      if (b.place_id !== this.place_id || !b.check_in() || !b.check_out()) continue;
+      const bIn  = new Date(b.check_in()!  + 'T00:00:00Z').getTime();
+      const bOut = new Date(b.check_out()! + 'T00:00:00Z').getTime();
+      const s: NightStatus = b.isPaid() ? 'paid' : 'pending';
+      for (let i = 0; i < nights; i++) {
+        const night = entry.getTime() + i * DAY_MS;
+        if (night >= bIn && night < bOut) raise(i, s);
+      }
+    }
+    return result;
   });
+
+  /**
+   * Overall status for the small indicators (marker, timeline node): the most urgent night.
+   * null means "show no indicator" (layover, not in itinerary, or excluded).
+   */
+  readonly bookingStatus = computed<NightStatus | null>(() => {
+    const s = this.nightStatuses();
+    if (!s.length || !this.inItinerary() || !this.included()) return null;
+    return s.reduce((worst, x) => (URGENCY_RANK[x] > URGENCY_RANK[worst] ? x : worst));
+  });
+
+  /** Nights covered by anything (paid, pending or free). For labels like "3/5 booked". */
+  readonly bookedNights = computed(
+    () => this.nightStatuses().filter(s => s !== 'unbooked').length
+  );
+
+  /** Runs of consecutive nights with the same status, for a segmented bar where there is room. */
+  readonly indicatorSegments = computed(() => {
+    if (!this.inItinerary() || !this.included()) return [];
+    const runs: { status: NightStatus; nights: number }[] = [];
+    for (const status of this.nightStatuses()) {
+      const last = runs.at(-1);
+      if (last?.status === status) last.nights++;
+      else runs.push({ status, nights: 1 });
+    }
+    return runs;
+  });
+
 
   readonly nightsElapsed = computed(() => {
     const entry = this.entryDate();
     const exit  = this.exitDate();
     if (!entry || !exit) return 0;
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
+    const today = todayUtc();
     if (today <= entry) return 0;             // visit hasn't started
     if (today >= exit)  return this.nights(); // visit fully passed
     return daysBetween(entry, today);         // partially elapsed

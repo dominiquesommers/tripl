@@ -15,7 +15,7 @@
 
         <div class="spine-node-anchor">
           @if (!authService.isPublicMode()) {
-            <div class="status-indicator" [class]="getBookingStatus(visit)"></div>
+            <div class="status-indicator" [class]="visit.bookingStatus()"></div>
           } @else {
             <div class="node-small"></div>
           }
@@ -84,7 +84,7 @@
               }
 
               @if (!authService.isPublicMode()) {
-                <div class="status-indicator" [class]="getBookingStatus(traverse)"></div>
+                <div class="status-indicator" [class]="traverse.bookingStatus()"></div>
               }
             </div>
           </div>
