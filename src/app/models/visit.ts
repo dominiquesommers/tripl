@@ -21,13 +21,13 @@ export type UpdateVisit = Partial<Pick<IVisit, 'nights' | 'included'>>;
 const DAY_MS = 86_400_000;
 
 /** Status of a single night of a visit. */
-export type NightStatus = 'paid' | 'free' | 'pending' | 'unbooked';
+export type NightStatus = 'paid' | 'not-in-itinerary' | 'layover' | 'free' | 'pending' | 'unbooked';
 
 /** When several sources cover the same night, the one with the highest rank wins. */
-const COVERAGE_RANK: Record<NightStatus, number> = { unbooked: 0, pending: 1, free: 2, paid: 3 };
+const COVERAGE_RANK: Record<NightStatus, number> = { unbooked: 0, pending: 1, free: 2, layover: 2, "not-in-itinerary": 2, paid: 3 };
 
 /** When summarising a visit, the most urgent (needs attention) night wins. */
-const URGENCY_RANK: Record<NightStatus, number> = { free: 0, paid: 1, pending: 2, unbooked: 3 };
+const URGENCY_RANK: Record<NightStatus, number> = { free: 0, layover: 0, "not-in-itinerary": 0, paid: 1, pending: 2, unbooked: 3 };
 
 export class Visit {
   id: string;
@@ -337,6 +337,8 @@ export class Visit {
    * null means "show no indicator" (layover, not in itinerary, or excluded).
    */
   readonly bookingStatus = computed<NightStatus | null>(() => {
+    if (!this.inItinerary()) return 'not-in-itinerary';
+    if (this.nights() === 0) return 'layover';
     const s = this.nightStatuses();
     if (!s.length || !this.inItinerary() || !this.included()) return null;
     return s.reduce((worst, x) => (URGENCY_RANK[x] > URGENCY_RANK[worst] ? x : worst));
