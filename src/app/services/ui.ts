@@ -55,12 +55,24 @@ export class UiService {
     return this.tripService.trip()?.routes().get(id) ?? null;
   });
 
-  activeTab = signal<string>('itinerary');
+  readonly requestedTab = signal<string | null>(null);
+  readonly activeTab = computed(() => {
+    const vId = this.selectedVisitId();
+    const rId = this.selectedRouteId();
+    const fallback = this.defaultTabFor(vId, rId);
+    const tab = this.requestedTab() ?? fallback;
+
+    if (this.authService.isPublicMode() && this.PRIVILEGED_TABS.has(tab)) {
+      return fallback;
+    }
+    return tab;
+  });
 
   readonly hoveredPlace = signal<Place | null>(null);
   readonly hoveredVisit = signal<Visit | null>(null)
   readonly hoveredRoute = signal<Route | null>(null);
   readonly drawingState = signal<DrawingState>({ active: false, sourceVisit: null });
+
 
   readonly isTouchDevice = signal(
     typeof window !== 'undefined'
@@ -80,6 +92,8 @@ export class UiService {
   private flyToSubject = new Subject<FlyToRequest>();
   flyToRequested$ = this.flyToSubject.asObservable();
 
+  private readonly PRIVILEGED_TABS = new Set(['bookings', 'cost']);
+
   constructor() {
     toObservable(this.navigationService.tripId).pipe(
       pairwise(),
@@ -96,10 +110,21 @@ export class UiService {
     this.route.queryParams.subscribe(params => {
       const vId = params['visitId'] ?? null;
       const rId = params['routeId'] ?? null;
-      const tab = params['tab'] || 'itinerary';
+      const tab = params['tab'] ?? null;
       if (this.selectedVisitId() !== vId) this.selectedVisitId.set(vId);
       if (this.selectedRouteId() !== rId) this.selectedRouteId.set(rId);
-      if (this.activeTab() !== tab) this.activeTab.set(tab);
+      if (this.requestedTab() !== tab) this.requestedTab.set(tab);
+    });
+
+    effect(() => {
+      const queryParams = {
+        tab: this.requestedTab(),
+        visitId: this.selectedVisitId() ?? null,
+        routeId: this.selectedRouteId() ?? null,
+      };
+      untracked(() => {
+        this.router.navigate([], { relativeTo: this.route, queryParams, queryParamsHandling: 'merge', replaceUrl: true });
+      });
     });
 
     effect(() => {
@@ -112,10 +137,15 @@ export class UiService {
     });
 
     effect(() => {
+      const vId = this.selectedVisitId();
+      const rId = this.selectedRouteId();
+      const requested = this.requestedTab();
+      const fallback = this.defaultTabFor(vId, rId);
+
       const queryParams = {
-        tab: this.activeTab() !== 'itinerary' ? this.activeTab() : null,
-        visitId: this.selectedVisitId() ?? null,
-        routeId: this.selectedRouteId() ?? null,
+        tab: (requested && requested !== fallback) ? requested : null,
+        visitId: vId ?? null,
+        routeId: rId ?? null,
       };
 
       untracked(() => {
@@ -129,11 +159,21 @@ export class UiService {
     });
   }
 
+  private defaultTabFor(vId: string | null, rId: string | null): string {
+    if (vId) return 'activities';
+    if (rId) return 'notes';
+    return 'itinerary';
+  }
+
+  private sanitizeTab(tab: string): string {
+    return (this.authService.isPublicMode() && this.PRIVILEGED_TABS.has(tab)) ? 'itinerary' : tab;
+  }
+
   selectVisit(id: string | null) {
     if (!id) return this.clearSelection();
     this.selectedRouteId.set(null);
     this.selectedVisitId.set(id);
-    this.activeTab.set(this.authService.isPublicMode() ? 'activities' : 'bookings');
+    this.requestedTab.set(this.authService.isPublicMode() ? 'activities' : 'bookings');
   }
 
   selectRoute(id: string | null, coords?: LngLatLike) {
@@ -146,14 +186,14 @@ export class UiService {
     } else {
       console.warn('not fast enough')
     }
-    this.activeTab.set(this.authService.isPublicMode() ? 'notes' : 'bookings');
+    this.requestedTab.set(this.authService.isPublicMode() ? 'notes' : 'bookings');
   }
 
   clearSelection(event?: Event) {
     if (event) event.stopPropagation();
     this.selectedVisitId.set(null);
     this.selectedRouteId.set(null);
-    this.activeTab.set('itinerary');
+    this.requestedTab.set('itinerary');
   }
 
   triggerFlyTo(data: FlyToRequest) {
@@ -191,7 +231,7 @@ export class UiService {
     this.selectedRouteId.set(null);
     this.hoveredRoute.set(null);
     this.drawingState.set({ active: false, sourceVisit: null });
-    this.activeTab.set('itinerary');
+    this.requestedTab.set('itinerary');
     // this.selectedVisitId.set(null);
     // this.hoveredPlace.set(null);
     // this.selectedRouteId.set(null);
