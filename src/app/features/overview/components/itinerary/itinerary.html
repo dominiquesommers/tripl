@@ -76,6 +76,13 @@
                  [style.background-color]="getRouteColor(traverse.route.type())"
                  (click)="onRouteClick($event, traverse.route)">
               <lucide-icon [name]="getRouteIcon(traverse.route.type())" [size]="16"></lucide-icon>
+
+              @if (traverse.is_overnight()) {
+                <div class="overnight-indicator" title="Overnight travel">
+                  <lucide-icon name="moon" [size]="10"></lucide-icon>
+                </div>
+              }
+
               @if (!authService.isPublicMode()) {
                 <div class="status-indicator" [class]="getBookingStatus(traverse)"></div>
               }
