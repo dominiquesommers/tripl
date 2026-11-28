@@ -112,9 +112,9 @@ app-overview-panel, app-place-panel, app-route-panel {
    --sheet-* custom properties are driven from side-panel.ts (applyProgress()).
    progress 0 = peek, 0.5 = half, 1 = full. */
 .mobile-sheet {
-  --sheet-height: 74px;
-  --sheet-inset: 2.5%;
-  --sheet-bottom: 12px;
+  --sheet-height: 52px;
+  --sheet-inset: 24px;
+  --sheet-bottom: 20px;
   --sheet-radius-top: 999px;
   --sheet-radius-bottom: 999px;
 
@@ -187,17 +187,6 @@ app-overview-panel, app-place-panel, app-route-panel {
   border-right: 1.2px solid rgba(255, 255, 255, 0.9);
 }
 
-/* .sheet-grabber {
-  height: 16px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 6px;
-  flex-shrink: 0;
-  cursor: grab;
-  touch-action: none;
-} */
-
 .sheet-grabber {
   position: absolute;
   top: 0;
@@ -208,7 +197,7 @@ app-overview-panel, app-place-panel, app-route-panel {
   display: flex;
   align-items: flex-start;;
   justify-content: center;
-  padding-top: 10px;
+  padding-top: 5px;
   cursor: grab;
   touch-action: none;
 }
@@ -226,4 +215,31 @@ app-overview-panel, app-place-panel, app-route-panel {
   height: 5px;
   background: rgba(255, 255, 255, 0.2);
   border-radius: 10px;
+}
+
+/* --- Tab-bar pill geometry (consumed by <app-tab-bar>) --- */
+.desktop-sidebar {
+  --pill-h: 52px;
+  --pill-x: 12px;
+  --pill-b: 12px;
+  --pill-chrome: 1;
+  --sheet-dur: 0s;
+}
+
+.mobile-sheet {
+  --pill-h: var(--m-pill-h, 52px);
+  --pill-x: var(--m-pill-x, 0px);
+  --pill-b: var(--m-pill-b, 0px);
+  --pill-chrome: var(--m-pill-chrome, 0);
+  --sheet-dur: 0.42s;
+}
+
+.mobile-sheet.is-dragging {
+  --sheet-dur: 0s;
+}
+
+/* Scroll area runs under the pill; reserve space so the last row can scroll clear of it.
+   (Could live in the three panel stylesheets instead of ::ng-deep.) */
+.panel-container ::ng-deep .feature-content {
+  padding-bottom: calc(var(--pill-h) + var(--pill-b) + 12px);
 }

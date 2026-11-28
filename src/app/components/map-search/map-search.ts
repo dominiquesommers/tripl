@@ -33,14 +33,16 @@ export class MapSearch {
   private searchBoxElement: any;
 
   bottomOffset = computed(() => {
-    if (!this.uiService.isMobile()) {
-      return 16;
-    }
-    const bottomPadding = 12;
-    const gap = 4;
-    const sidePanelSheetHeight = this.uiService.currentSheetHeight();
-    return sidePanelSheetHeight + gap + bottomPadding;
+    if (!this.uiService.isMobile()) return 16;
+    const gap = 8; // space between the search and the top of the sheet/pill
+    return this.uiService.currentSheetBottom() + this.uiService.currentSheetHeight() + gap;
   });
+
+  leftOffset = computed(() =>
+    this.uiService.isMobile()
+      ? this.uiService.currentSheetInset()   // aligned with the sheet/pill's left edge
+      : this.uiService.sidePanelWidth() + 12
+  );
 
   constructor() {
     effect(() => {

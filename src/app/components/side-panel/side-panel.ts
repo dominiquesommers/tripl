@@ -38,13 +38,17 @@ export class SidePanel implements AfterViewInit {
   @ViewChild('sheet') private sheet?: ElementRef<HTMLElement>;
 
   // sheetState: SheetState = 'peek';
-  isDragging = false;
+  get isDragging() { return this.uiService.isSheetDragging(); }
+  set isDragging(v: boolean) { this.uiService.isSheetDragging.set(v); }
 
   // --- Tunable geometry ---
-  private readonly peekHeightPx = 74;        // grabber + tab bar
+  private readonly peekHeightPx = 52;        // grabber + tab bar
+  private readonly sheetRadiusPx = 36;       // corner radius in half state
   private readonly headerClearancePx = 70;   // global page header the sheet clears when fully open
   private readonly sidePaddingPercent = 2.5; // 95% width bubble in peek/half
   private readonly bottomPaddingPx = 12;
+  private readonly pillSidePx = 24;          // pill distance from screen sides (all states)
+  private readonly pillBottomPx = 20;        // pill distance from screen bottom (all states)
 
   private dragStartY = 0;
   private dragStartProgress = 0;
@@ -200,25 +204,46 @@ export class SidePanel implements AfterViewInit {
       ? this.lerp(peekH, halfH, p / 0.5)
       : this.lerp(halfH, fullH, (p - 0.5) / 0.5);
 
-    // Bubble shape (peek/half) holds steady; only half->full morphs into a full sheet
-    const t2 = p <= 0.5 ? 0 : (p - 0.5) / 0.5;
-    const inset = p <= 0.5 ? this.sidePaddingPercent : this.lerp(this.sidePaddingPercent, 0, t2);
-    const bottom = p <= 0.5 ? this.bottomPaddingPx : this.lerp(this.bottomPaddingPx, 0, t2);
-    const bubbleRadius = this.peekHeightPx / 2; // fixed pill radius, same in peek & half
-    const radiusTop = p <= 0.5 ? bubbleRadius : this.lerp(bubbleRadius, 24, t2);
-    const radiusBottom = p <= 0.5 ? bubbleRadius : this.lerp(bubbleRadius, 0, t2);
-    // const radiusTop = p <= 0.5 ? 999 : this.lerp(999, 24, t2);
-    // const radiusBottom = p <= 0.5 ? 999 : this.lerp(999, 0, t2);
+    const t1 = Math.min(p / 0.5, 1);            // peek -> half
+    const t2 = p <= 0.5 ? 0 : (p - 0.5) / 0.5;  // half -> full
+
+    // Sheet edges. In peek the sheet *is* the pill, so it sits exactly where the pill sits.
+    const bubbleInsetPx = window.innerWidth * this.sidePaddingPercent / 100;
+    const insetPx = p <= 0.5
+      ? this.lerp(this.pillSidePx, bubbleInsetPx, t1)
+      : this.lerp(bubbleInsetPx, 0, t2);
+    const bottomPx = p <= 0.5
+      ? this.lerp(this.pillBottomPx, this.bottomPaddingPx, t1)
+      : this.lerp(this.bottomPaddingPx, 0, t2);
+
+    const radiusTop = p <= 0.5
+      ? this.lerp(this.peekHeightPx / 2, this.sheetRadiusPx, t1)
+      : this.lerp(this.sheetRadiusPx, 24, t2);
+    const radiusBottom = p <= 0.5
+      ? this.lerp(this.peekHeightPx / 2, this.sheetRadiusPx, t1)
+      : this.lerp(this.sheetRadiusPx, 0, t2);
+
+    // Pill margin inside the sheet = (fixed screen position) - (sheet edge).
+    // Net result: the pill never moves on screen.
+    const pillX = this.pillSidePx - insetPx;
+    const pillB = this.pillBottomPx - bottomPx;
+    const pillChrome = p <= 0.5 ? t1 : 1; // 0 in peek (sheet already is the pill)
 
     const el = this.sheet?.nativeElement;
     if (el) {
       this.uiService.currentSheetHeight.set(height);
       this.uiService.currentSheetProgress.set(p);
       el.style.setProperty('--sheet-height', `${height}px`);
-      el.style.setProperty('--sheet-inset', `${inset}%`);
-      el.style.setProperty('--sheet-bottom', `${bottom}px`);
+      el.style.setProperty('--sheet-inset', `${insetPx}px`);
+      el.style.setProperty('--sheet-bottom', `${bottomPx}px`);
       el.style.setProperty('--sheet-radius-top', `${radiusTop}px`);
       el.style.setProperty('--sheet-radius-bottom', `${radiusBottom}px`);
+      el.style.setProperty('--m-pill-x', `${pillX}px`);
+      el.style.setProperty('--m-pill-b', `${pillB}px`);
+      el.style.setProperty('--m-pill-chrome', `${pillChrome}`);
+      el.style.setProperty('--m-pill-h', `${this.peekHeightPx}px`);
+      this.uiService.currentSheetBottom.set(bottomPx);
+      this.uiService.currentSheetInset.set(insetPx);
     }
 
     this.currentProgress = p;

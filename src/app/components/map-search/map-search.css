@@ -9,6 +9,18 @@
   /* transition: left 0.3s ease, bottom 0.3s cubic-bezier(0.165, 0.84, 0.44, 1), opacity 0.3s ease, transform 0.3s ease; */
 }
 
+.search-layout-wrapper.mobile {
+  transition:
+    left 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    bottom 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.3s ease,
+    transform 0.3s ease;
+}
+
+.search-layout-wrapper.mobile.is-dragging {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
 /* Ensure the container doesn't have absolute positioning anymore since the wrapper has it */
 .search-container {
   position: relative;
@@ -41,23 +53,12 @@
 /* Mobile Adjustments */
 @media (max-width: 768px) {
   .search-container.expanded {
-    width: calc(100vw - 70px);
+    width: calc(100vw - 2 * var(--inset, 12px) - 41px);
     max-width: 500px;
-  }
-
-  .search-layout-wrapper {
-    /* bottom: 90px; */
-    /* bottom: px; */
-    /* bottom: max(10px, env(safe-area-inset-top)); */
-    left: 12px !important; /* Ignore sidePanelWidth on mobile */
-
-    /* transform: scale(0.95); */
-    /* Slightly smaller on mobile feels better */
   }
 
   /* Hide search when the mobile sheet is expanded */
   .search-layout-wrapper.sheet-expanded {
-    /*opacity: 0;*/
     pointer-events: none;
     transform: translateY(20px) scale(0.9);
   }

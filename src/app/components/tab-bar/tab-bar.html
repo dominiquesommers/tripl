@@ -1,4 +1,9 @@
  <div class="tab-bar-container"[class.peek]="isPeek()">
+  <div class="tab-indicator"
+       [class.hidden]="activeIndex() < 0"
+       [style.--tab-count]="tabs().length"
+       [style.--active-index]="activeIndex() < 0 ? 0 : activeIndex()"></div>
+
   @for (tab of tabs(); track tab.id) {
     <button
       class="tab-item"

@@ -38,11 +38,24 @@ export class TabBar {
    */
   tabSelected = output<string>();
 
+  activeIndex = computed(() => this.tabs().findIndex(t => t.id === this.activeTab()));
+
+
   /**
    * Handles the click event and notifies the parent shell.
    * @param tab The string identifier of the clicked tab.
    */
   handleTabClick(tab: string): void {
+    if (tab !== this.activeTab()) {
+      this.tabSelected.emit(tab);
+    }
+    // Tapping any tab (including the active one) expands a collapsed sheet, like Find My
+    if (this.uiService.isMobile() && this.uiService.sheetState() === 'peek') {
+      this.uiService.sheetState.set('half');
+    }
+  }
+
+  handleTabClick_(tab: string): void {
     if (tab !== this.activeTab()) {
       this.tabSelected.emit(tab);
       if (this.uiService.isMobile() && this.uiService.sheetState() === 'peek') {

@@ -1,49 +1,91 @@
 :host {
+  position: absolute;
+  z-index: 10;
+  left: var(--pill-x, 12px);
+  right: var(--pill-x, 12px);
+  bottom: var(--pill-b, 12px);
+  width: auto;
+  max-width: calc(100% - 2 * var(--pill-x, 12px)); /* wins over any stray width: 100% */
+  box-sizing: border-box;
+  height: var(--pill-h, 56px);
   display: block;
-  width: 100%;
+  /* same duration/easing as the sheet, so the pill doesn't drift while the sheet animates */
+  transition:
+    left   var(--sheet-dur, 0s) cubic-bezier(0.32, 0.72, 0, 1),
+    right  var(--sheet-dur, 0s) cubic-bezier(0.32, 0.72, 0, 1),
+    bottom var(--sheet-dur, 0s) cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .tab-bar-container {
+  position: relative;
   display: flex;
-  justify-content: space-around;
   align-items: center;
-  height: 74px;
-
-  padding: 6px 0 calc(env(safe-area-inset-bottom) + 6px) 0;
+  height: 100%;
+  padding: 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  --ind-inset-x: 2px;   /* horizontal gap between capsule and slot edge */
+  --ind-inset-y: 6px;   /* vertical gap between capsule and pill edge */
 }
 
-.tab-bar-container:not(.peek) {
-  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+/* Pill chrome: fades out in peek, where the sheet itself is the pill */
+.tab-bar-container::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: rgba(30, 30, 35, 0.2) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.3) !important;
+  backdrop-filter: blur(30px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
+
+  /* background: rgba(60, 60, 67, 0.45);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); */
+  opacity: var(--pill-chrome, 1);
+  transition: opacity var(--sheet-dur, 0s) ease;
 }
+
+/* Sliding active capsule */
+.tab-indicator {
+  position: absolute;
+  z-index: 0;
+  top: var(--ind-inset-y);
+  bottom: var(--ind-inset-y);
+  left: calc(4px + var(--ind-inset-x));
+  width: calc((100% - 8px) / var(--tab-count, 1) - 2 * var(--ind-inset-x));
+  transform: translateX(calc(var(--active-index, 0) * (100% + 2 * var(--ind-inset-x))));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: transform 0.35s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s;
+  pointer-events: none;
+}
+
+.tab-indicator.hidden { opacity: 0; }
 
 .tab-item {
+  position: relative;
+  z-index: 1;
   flex: 1;
+  height: 100%;
   background: none;
   border: none;
+  border-radius: 999px;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  color: #8e8e93; /* Inactive grey */
+  color: #8e8e93;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease;
 
-  &.active {
-    color: #0a84ff; /* iOS Blue */
-
-    .icon-circle {
-      background: #0a84ff;
-    }
-  }
-}
-
-.icon-circle {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  background: #48484a; /* Darker grey for inactive icons */
-  transition: background 0.2s;
+  &.active { color: #d5d5d5; }
 }
 
 .tab-label-container {
@@ -56,5 +98,3 @@
   font-weight: 500;
   white-space: pre-line;
 }
-
-
