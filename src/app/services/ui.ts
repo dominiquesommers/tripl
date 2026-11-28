@@ -41,7 +41,7 @@ export class UiService {
   readonly currentSheetHeight: WritableSignal<number> = signal(0);
   readonly currentSheetProgress: WritableSignal<number> = signal(0);
 
-  // --- Interaction State (Moved from TripService) ---
+  // --- Interaction State ---
   selectedVisitId = signal<string | null>(null);
   selectedRouteId = signal<string | null>(null);
   selectedVisit = computed(() => {
@@ -73,7 +73,6 @@ export class UiService {
   readonly hoveredRoute = signal<Route | null>(null);
   readonly drawingState = signal<DrawingState>({ active: false, sourceVisit: null });
 
-
   readonly isTouchDevice = signal(
     typeof window !== 'undefined'
       ? window.matchMedia('(hover: none) and (pointer: coarse)').matches
@@ -88,6 +87,9 @@ export class UiService {
   );
   readonly sidePanelWidth = computed(() => (this.isMobile() || !this.tripService.plan() || !this.isSidebarOpen()) ? 0 : 445);
   sheetState = signal<'peek' | 'half' | 'full'>('half');
+  readonly currentSheetBottom: WritableSignal<number> = signal(0);
+  readonly currentSheetInset: WritableSignal<number> = signal(12);
+  readonly isSheetDragging: WritableSignal<boolean> = signal(false);
 
   private flyToSubject = new Subject<FlyToRequest>();
   flyToRequested$ = this.flyToSubject.asObservable();
