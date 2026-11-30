@@ -28,7 +28,7 @@
        (pointerdown)="onHeaderPointerDown($event)"
        (pointermove)="onHeaderPointerMove($event)"
        (pointerup)="onHeaderPointerUp($event)"
-       (pointercancel)="onHeaderPointerUp($event)">
+       (pointercancel)="onHeaderPointerCancel($event)">
     <h2 class="panel-title">{{ headerTitle() }}</h2>
     @if (!uiService.isMobile()) {
       <div class="header-actions">

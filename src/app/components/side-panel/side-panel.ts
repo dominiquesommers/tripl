@@ -259,6 +259,7 @@ export class SidePanel implements AfterViewInit {
     if (!this.uiService.isMobile()) return;
     this.headerPointerId = event.pointerId;
     this.headerStartX = event.clientX;
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
   }
 
   onHeaderPointerMove(event: PointerEvent) {
@@ -271,11 +272,12 @@ export class SidePanel implements AfterViewInit {
     this.headerPointerId = null;
 
     const threshold = 40;
-    if (deltaX <= -threshold) {
-      this.stepItinerary(1);
-    } else if (deltaX >= threshold) {
-      this.stepItinerary(-1);
-    }
+    if (deltaX <= -threshold) this.stepItinerary(1);
+    else if (deltaX >= threshold) this.stepItinerary(-1);
+  }
+
+  onHeaderPointerCancel(event: PointerEvent) {
+    if (event.pointerId === this.headerPointerId) this.headerPointerId = null;
   }
 
   private buildItinerarySequence(): Array<
@@ -317,11 +319,11 @@ export class SidePanel implements AfterViewInit {
 
     const next = sequence[nextIndex];
     if (next.type === 'visit') {
-      // this.uiService.selectedVisit.set(next.visit);
-      // this.uiService.selectedRoute.set(null);
+      this.uiService.selectedVisitId.set(next.visit.id);
+      this.uiService.selectedRouteId.set(null);
     } else {
-      // this.uiService.selectedRoute.set(next.route);
-      // this.uiService.selectedVisit.set(null);
+      this.uiService.selectedRouteId.set(next.route.id);
+      this.uiService.selectedVisitId.set(null);
     }
   }
 
