@@ -1,6 +1,7 @@
 import {
   AfterViewInit,
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   ViewChild,
@@ -74,9 +75,11 @@ export class SidePanel implements AfterViewInit {
     } else if (selectedRoute) {
       return `${selectedRoute.source.name()} → ${selectedRoute.target.name()}`;
     } else {
-      return 'Your Itinerary';
+      return 'Itinerary';
     }
   });
+
+  private destroyRef = inject(DestroyRef);
 
   constructor() {
     // Re-snap whenever we cross the mobile/desktop breakpoint
@@ -92,6 +95,10 @@ export class SidePanel implements AfterViewInit {
         queueMicrotask(() => this.snapToState(state));
       }
     });
+
+    const onKeydown = (e: KeyboardEvent) => this.onWindowKeydown(e);
+    window.addEventListener('keydown', onKeydown, true);
+    this.destroyRef.onDestroy(() => window.removeEventListener('keydown', onKeydown, true));
   }
 
   ngAfterViewInit() {
@@ -319,11 +326,14 @@ export class SidePanel implements AfterViewInit {
 
     const next = sequence[nextIndex];
     if (next.type === 'visit') {
-      this.uiService.selectedVisitId.set(next.visit.id);
-      this.uiService.selectedRouteId.set(null);
-    } else {
-      this.uiService.selectedRouteId.set(next.route.id);
-      this.uiService.selectedVisitId.set(null);
+      this.uiService.triggerFlyTo({center: [next.visit.place.lng, next.visit.place.lat]});
+      this.uiService.selectVisit(next.visit.id);
+    } else if (next.type === 'route') {
+      this.uiService.triggerFlyTo({center: [
+        (next.route.source.lng + next.route.target.lng) / 2,
+        (next.route.source.lat + next.route.target.lat) / 2
+      ]});
+      this.uiService.selectRoute(next.route.id);
     }
   }
 
@@ -374,5 +384,26 @@ export class SidePanel implements AfterViewInit {
     const velocity = (event.clientY - this.contentStartY) / elapsed;
     const target: SheetState = velocity < -0.5 || this.currentProgress > 0.3 ? 'half' : 'peek';
     this.setSheetState(target);
+  }
+
+  onWindowKeydown(event: KeyboardEvent) {
+    if (this.uiService.isMobile()) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (this.isInteractiveElement(document.activeElement)) return;
+    if (!this.uiService.selectedRouteId() && !this.uiService.selectedVisitId()) return;
+    event.preventDefault();
+    this.stepItinerary(event.key === 'ArrowRight' ? 1 : -1);
+  }
+
+  /** True when the focused element uses arrow keys itself (typing, sliders, menus, dialogs). */
+  private isInteractiveElement(el: Element | null): boolean {
+    if (!el || el === document.body) return false;
+    return !!el.closest(
+      'input, textarea, select, [contenteditable=""], [contenteditable="true"], ' +
+      '[role="textbox"], [role="combobox"], [role="slider"], [role="listbox"], ' +
+      '[role="tablist"], [role="menu"], [role="dialog"]'
+    );
   }
 }

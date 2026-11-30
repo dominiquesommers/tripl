@@ -116,6 +116,10 @@ export class Itinerary implements AfterViewInit {
 
   onRouteClick(event: MouseEvent, route: any) {
     event.stopPropagation();
+    this.uiService.triggerFlyTo({center: [
+      (route.source.lng + route.target.lng) / 2,
+      (route.source.lat + route.target.lat) / 2
+    ]});
     this.uiService.selectRoute(route.id);
   }
 
