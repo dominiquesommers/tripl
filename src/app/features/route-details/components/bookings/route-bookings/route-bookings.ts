@@ -54,7 +54,6 @@ export class RouteBookings {
     const type = this.route().type()!;
     const t = this.targetTraverse();
     const activeRentUntil = t?.activeRentalSources().find(item => item.route.type() === type)?.rentUntilVisit() ?? null;
-    console.log(t?.activeRentalSources());
     if (type === 'flying') return 'flight';
     if (activeRentUntil && type === 'driving') return 'rental';
     if (t && !activeRentUntil && ['bus', 'taxi', 'train', 'boat'].includes(type)) return 'ground';
