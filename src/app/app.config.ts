@@ -9,7 +9,7 @@ import { LucideAngularModule, ArrowUpRight, Plane, MapPin, Moon, Trash2, TrainFr
   Tag, Receipt, Link, Calendar, CreditCard, Shield, HelpCircle, Mail, MessageCircle, Star, Sparkles, Binoculars, Camera,
   Zap, Compass, Telescope, LogOut, LogIn, ArrowRight, CalendarX, Banknote, Users, UserPlus, SkipForward, Flag, FlagOff,
   Ellipsis, Signpost, Repeat, Bike, CarTaxiFront, MousePointer2, Heart, Pencil, ArrowUp, ArrowDown, LockOpen, MoveDown, MoveUp,
-  ArrowDownToLine, ArrowUpToLine
+  ArrowDownToLine, ArrowUpToLine, Search, ExternalLink
 } from 'lucide-angular';
 
 import { provideClientHydration, withEventReplay } from '@angular/platform-browser';
@@ -44,7 +44,7 @@ export const appConfig: ApplicationConfig = {
         Receipt, Link, Calendar, CreditCard, Shield, HelpCircle, Mail, MessageCircle, Star, Sparkles, Binoculars, Camera,
         Zap, Compass, Telescope, LogOut, LogIn, ArrowRight, CalendarX, Banknote, Users, UserPlus, SkipForward, Flag, FlagOff, 
         Ellipsis, Signpost, Repeat, Bike, CarTaxiFront, MousePointer2, Heart, Pencil, ArrowUp, ArrowDown, LockOpen, MoveDown, MoveUp,
-        ArrowDownToLine, ArrowUpToLine
+        ArrowDownToLine, ArrowUpToLine, Search, ExternalLink
       })
     ),
     provideAnimationsAsync()

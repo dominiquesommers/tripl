@@ -3,9 +3,15 @@
   <!-- Header -->
   <div class="section-header">
     <h3 class="section-title">Bookings</h3>
-    <button class="icon-btn add-btn" (click)="addBooking()" title="Add booking">
-      <lucide-icon name="plus" [size]="18"></lucide-icon>
-    </button>
+    <div class="header-actions">
+      <app-overlay-menu
+          triggerIcon="search"
+          [actions]="findStayActions()"
+          [triggerTooltip]="findStayTooltip()" />
+      <button class="icon-btn add-btn" (click)="addBooking()" title="Add booking">
+        <lucide-icon name="plus" [size]="18"></lucide-icon>
+      </button>
+    </div>
   </div>
 
   @if (bookings().length > 0) {

@@ -21,6 +21,12 @@
   letter-spacing: 0.05em;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* ── Booking row ────────────────────────────────────────── */
 .booking-row {
   margin: 0px -6px;

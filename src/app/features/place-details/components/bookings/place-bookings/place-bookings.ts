@@ -17,12 +17,15 @@ import {CostPopup} from '../../../../../components/ui/cost-popup/cost-popup';
 import {RichTextarea} from '../../../../../components/ui/rich-textarea/rich-textarea';
 import { NotificationService } from '../../../../../services/notification';
 import { Cost } from '../../../../../components/ui2/cost/cost';
+import {OverlayMenu} from '../../../../../components/ui/overlay-menu/overlay-menu';
+import {OverlayMenuAction} from '../../../../../models/overlay-menu';
+import { ACCOMMODATION_PROVIDERS, StaySearch } from './accommodation-providers';
 
 
 @Component({
   selector: 'app-place-bookings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, DatePicker, RichTextarea, Cost],
+  imports: [CommonModule, FormsModule, LucideAngularModule, DatePicker, RichTextarea, Cost, OverlayMenu],
   templateUrl: './place-bookings.html',
   styleUrls: ['./place-bookings.css'],
 })
@@ -38,6 +41,52 @@ export class PlaceBookings {
       .filter(b => b.place_id === this.place().id)
       .sort((a, b) => (a.check_in() ?? '').localeCompare(b.check_in() ?? ''))
   );
+
+  private readonly targetVisit = computed(() =>
+    [...this.place().visits()]
+      .filter(v => v.inItinerary() && v.nights() > 0)
+      .sort((a, b) => a.entryDate()!.getTime() - b.entryDate()!.getTime())
+      .find(v => !v.hasBookings())
+  );
+
+  // ── Find accommodation ────────────────────────────────────
+  private readonly staySearch = computed((): StaySearch => {
+    const v = this.targetVisit();
+    const place = this.place();
+    return {
+      query: `${place.name()}, ${place.country.name}`,
+      checkIn: v ? this.toISODate(v.entryDate()!) : null,
+      checkOut: v ? this.toISODate(v.exitDate()!) : null,
+      nights: v ? v.nights() : null,
+      adults: 2,
+    };
+  });
+
+  readonly findStayTooltip = computed(() => {
+    const s = this.staySearch();
+    return s.checkIn && s.checkOut
+      ? `Find accommodation (${this.formatDate(s.checkIn)} → ${this.formatDate(s.checkOut)})`
+      : 'Find accommodation';
+  });
+
+  readonly findStayActions = computed((): OverlayMenuAction[] => {
+    const search = this.staySearch();
+    const actions: OverlayMenuAction[] = [];
+
+    for (const p of ACCOMMODATION_PROVIDERS) {
+      const href = p.url(search);
+      if (!href) continue;
+
+      actions.push({
+        icon: 'external-link',
+        label: p.label,
+        action: () => { window.open(href, '_blank', 'noopener,noreferrer'); },
+        className: p.id,
+      });
+    }
+
+    return actions;
+  });
 
   // ── Expanded state ────────────────────────────────────────
   expandedId = signal<string | null>(null);
@@ -61,14 +110,9 @@ export class PlaceBookings {
 
   // ── Add booking immediately ───────────────────────────────
   addBooking() {
-    const targetVisit = [...this.place().visits()]
-      .filter(v => v.inItinerary() && v.nights() > 0)
-      .sort((a, b) => a.entryDate()!.getTime() - b.entryDate()!.getTime())
-      .find(v => !v.hasBookings());
-
     this.tripService.addPlaceBooking(this.place().id).subscribe(b => {
       if (!b) return;
-
+      const targetVisit = this.targetVisit();
       this.expandedId.set(b.id);
 
       if (targetVisit) {

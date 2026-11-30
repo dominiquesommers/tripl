@@ -17,12 +17,15 @@ import {CostPopup} from '../../../../../components/ui/cost-popup/cost-popup';
 import {RichTextarea} from '../../../../../components/ui/rich-textarea/rich-textarea';
 import { NotificationService } from '../../../../../services/notification';
 import { Cost } from '../../../../../components/ui2/cost/cost';
+import {OverlayMenu} from '../../../../../components/ui/overlay-menu/overlay-menu';
+import {OverlayMenuAction} from '../../../../../models/overlay-menu';
+import { ROUTE_PROVIDERS, RouteSearch, RouteMode } from './route-providers';
 
 
 @Component({
   selector: 'app-route-bookings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, DatePicker, RichTextarea, Cost],
+  imports: [CommonModule, FormsModule, LucideAngularModule, DatePicker, RichTextarea, Cost, OverlayMenu],
   templateUrl: './route-bookings.html',
   styleUrls: ['./route-bookings.css'],
 })
@@ -39,6 +42,68 @@ export class RouteBookings {
       .filter(b => b.route_id === this.route().id)
       .sort((a, b) => (a.departure_at() ?? '').localeCompare(b.arrival_at() ?? ''))
   );
+
+  private readonly targetTraverse = computed(() =>
+    [...this.route().traverses()]
+      .filter(t => t.inItinerary())
+      .sort((a, b) => a.entryDate()!.getTime() - b.entryDate()!.getTime())
+      .find(t => !t.hasBookings())
+  );
+
+  private readonly searchMode = computed((): RouteMode | null => {
+    const type = this.route().type()!;
+    const t = this.targetTraverse();
+    const activeRentUntil = t?.activeRentalSources().find(item => item.route.type() === type)?.rentUntilVisit() ?? null;
+    console.log(t?.activeRentalSources());
+    if (type === 'flying') return 'flight';
+    if (activeRentUntil && type === 'driving') return 'rental';
+    if (t && !activeRentUntil && ['bus', 'taxi', 'train', 'boat'].includes(type)) return 'ground';
+    return null; // walking, cycling/scooter, etc.: no providers
+  });
+
+  private readonly routeSearch = computed((): RouteSearch => {
+    const t = this.targetTraverse();
+    const r = this.route();
+    const activeRentUntil = t?.activeRentalSources().find(item => item.route.type() === r.type())?.rentUntilVisit() ?? null
+    const rentUntilDate = activeRentUntil?.entryDate();
+    return {
+      from: `${r.source.name()}, ${r.source.country.name}`,
+      fromCoordinates: [r.source.lat, r.source.lng],
+      to: `${r.target.name()}, ${r.target.country.name}`,
+      date: t ? this.toISODate(t.entryDate()!) : null,
+      routeType: r.type(),
+      rentTo: activeRentUntil ? `${activeRentUntil.place.name()}, ${activeRentUntil.place.country.name}` : null,
+      rentToCoordinates: activeRentUntil ? [activeRentUntil.place.lat, activeRentUntil.place.lng] : null,
+      rentUntilDate: rentUntilDate ? this.toISODate(rentUntilDate) : null,
+      adults: 2,
+    };
+  });
+
+  readonly findTicketsTooltip = computed(() => {
+    const s = this.routeSearch();
+    return s.date ? `Find tickets (${this.formatDate(s.date)})` : 'Find tickets';
+  });
+
+  readonly findTicketsActions = computed((): OverlayMenuAction[] => {
+    const mode = this.searchMode();
+    const search = this.routeSearch();
+    const actions: OverlayMenuAction[] = [];
+    if (!mode) return actions;
+
+    for (const p of ROUTE_PROVIDERS) {
+      if (!p.modes.includes(mode)) continue;
+      const href = p.url(search);
+      if (!href) continue;
+
+      actions.push({
+        icon: 'external-link',
+        label: p.label,
+        action: () => { window.open(href, '_blank', 'noopener,noreferrer'); },
+        className: p.id,
+      });
+    }
+    return actions;
+  });
 
   // ── Expanded state ────────────────────────────────────────
   expandedId = signal<string | null>(null);
@@ -62,14 +127,9 @@ export class RouteBookings {
 
   // ── Add booking immediately ───────────────────────────────
   addBooking() {
-    const targetTraverse = [...this.route().traverses()]
-      .filter(t => t.inItinerary())
-      .sort((a, b) => a.entryDate()!.getTime() - b.entryDate()!.getTime())
-      .find(t => !t.hasBookings());
-
     this.tripService.addRouteBooking(this.route().id).subscribe(b => {
       if (!b) return;
-
+      const targetTraverse = this.targetTraverse();
       this.expandedId.set(b.id);
 
       if (targetTraverse) {
