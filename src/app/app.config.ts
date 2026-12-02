@@ -18,6 +18,7 @@ import { MatSnackBarModule } from '@angular/material/snack-bar';
 import { routes } from './app.routes';
 import {authInterceptor} from './interceptors/auth.interceptor';
 import { TripViewReuseStrategy } from './route-reuse.strategy';
+import { provideServiceWorker } from '@angular/service-worker';
 
 
 export const appConfig: ApplicationConfig = {
@@ -47,6 +48,9 @@ export const appConfig: ApplicationConfig = {
         ArrowDownToLine, ArrowUpToLine, Search, ExternalLink
       })
     ),
-    provideAnimationsAsync()
+    provideAnimationsAsync(), provideServiceWorker('ngsw-worker.js', {
+            enabled: !isDevMode(),
+            registrationStrategy: 'registerWhenStable:30000'
+          })
   ]
 };
