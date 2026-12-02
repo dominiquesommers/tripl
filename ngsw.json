@@ -1,6 +1,6 @@
 {
   "configVersion": 1,
-  "timestamp": 1796187364904,
+  "timestamp": 1796188456653,
   "index": "/tripl/index.csr.html",
   "assetGroups": [
     {
@@ -32,7 +32,7 @@
         "/tripl/favicon.ico",
         "/tripl/index.csr.html",
         "/tripl/index.html",
-        "/tripl/main-WYC6XMIJ.js",
+        "/tripl/main-GO6ZDVW4.js",
         "/tripl/manifest.webmanifest",
         "/tripl/styles-FHPTKGZI.css"
       ],
@@ -195,9 +195,9 @@
     "/tripl/icons/train-front.svg": "71241d177cffc334ea4599d4d8a566c8dd30607e",
     "/tripl/icons/triangle.png": "2f71cca54d80621b0105d88f987e248ea9d7031d",
     "/tripl/icons/triangle.svg": "ab9a3959b44b6049134b00fadbb4642342d61de3",
-    "/tripl/index.csr.html": "efecde0656cfa2ad1475bf5e00a6d9eac427c750",
-    "/tripl/index.html": "bb6bf26154bc46ef9da476bf729caf037329c7a4",
-    "/tripl/main-WYC6XMIJ.js": "f8172f346efac601fc8503ba4d2db97902ba7934",
+    "/tripl/index.csr.html": "4c569438833be0ee9b1aacdbd30e127501b5c272",
+    "/tripl/index.html": "84dc6291775102aa6c3a21fe305db24a70f13022",
+    "/tripl/main-GO6ZDVW4.js": "1fa5b244ade8d1b6d781f15fa1fdd716a3454de8",
     "/tripl/manifest.webmanifest": "d0b0bfdba3369efdcef0133d3abfd19a34fbf626",
     "/tripl/styles-FHPTKGZI.css": "f4f792171b13c527af6d4e4cbee9b9ce0e7c83ad",
     "/tripl/web-app-manifest-192x192.png": "49e2e30970ba207e560d78502c2873fcc7ca7166",
