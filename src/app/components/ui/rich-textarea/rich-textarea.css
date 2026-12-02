@@ -88,16 +88,13 @@
 
 /* ── Editor ──────────────────────────────────────────────── */
 .editor {
-  font-size: 16px;
-  zoom: 0.875;
-  /* transform: scale(0.875);
-  transform-origin: top left; */
+  font-size: 14px;
+  width: 100%;
   line-height: 1.6;
   color: #efeff4;
   outline: none;
   word-break: break-word;
   min-height: 24px;
-  width: 100%;
   caret-color: #3b82f6;
   white-space: pre-wrap;
 }
