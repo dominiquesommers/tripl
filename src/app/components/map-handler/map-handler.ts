@@ -36,6 +36,7 @@ import { MapSearch } from '../map-search/map-search';
 import {RoutePopup} from '../route-popup/route-popup';
 import {NotificationService} from '../../services/notification';
 import { NavigationService } from '../../services/navigation';
+import { ActivatedRoute } from '@angular/router';
 
 
 @Component({
@@ -50,6 +51,7 @@ export class MapHandler implements OnInit, OnDestroy {
   private authService = inject(AuthService);
   readonly tripService = inject(TripService);
   readonly navigationService = inject(NavigationService);
+  private readonly activatedRoute = inject(ActivatedRoute);
   readonly uiService = inject(UiService);
   readonly notifierService = inject(NotificationService);
   private platformId = inject(PLATFORM_ID);
@@ -166,16 +168,24 @@ export class MapHandler implements OnInit, OnDestroy {
   private computeInitialStyle(): string {
     const user = this.authService.user();
     const trip = this.tripService.trip();
-    return trip ? MAP_STYLES.ACTIVE_TRIP : (user ? MAP_STYLES.LOGGED_IN : MAP_STYLES.LOGGED_OUT);
+    return trip || this.navigationService.tripId() || this.activatedRoute.snapshot.paramMap.get('tripId')
+      ? MAP_STYLES.ACTIVE_TRIP
+      : (user ? MAP_STYLES.LOGGED_IN : MAP_STYLES.LOGGED_OUT);
   }
 
   private async initializeMap() {
-    this.mapbox = (await import('mapbox-gl')).default;
-    this.mapbox.accessToken = environment.mapboxToken;
+    // The ESM entry keeps Mapbox's worker dependencies as real module chunks.
+    // The UMD entry builds a Blob worker whose transformed helpers can be
+    // missing from Angular's optimized bundle.
+    this.mapbox = await import('mapbox-gl/esm');
+    const workerUrl = new URL('mapbox-gl/esm/worker.js', document.baseURI).toString();
+    this.mapbox.setWorkerUrl(workerUrl);
+    const initialStyle = this.computeInitialStyle();
 
     const map = new this.mapbox.Map({
       container: this.mapContainer().nativeElement,
-      style: `mapbox://styles/mapbox/${this.computeInitialStyle()}`,
+      accessToken: environment.mapboxToken,
+      style: `mapbox://styles/mapbox/${initialStyle}`,
       center: this.center(),
       zoom: this.zoom(),
       config: { basemap: { lightPreset: 'night' } },
@@ -191,10 +201,17 @@ export class MapHandler implements OnInit, OnDestroy {
      this.interactionManager.attachGlobalListeners(this.center, this.zoom);
     });
 
+    map.on('error', (event: any) => {
+      console.error('Mapbox error:', event.error ?? event);
+    });
+
     map.on('style.load', async () => {
       this.layersReady.set(false);
       if (!this.iconLoader) this.iconLoader = new IconLoader(map);
-      if (!this.layerManager) this.layerManager = new MapLayerManager(map, this.authService);
+      if (!this.layerManager) {
+        this.layerManager = new MapLayerManager(map, this.authService);
+        this.layerManager.currentStyle.set(initialStyle);
+      }
       if (!this.interactionManager) this.interactionManager = new MapInteractionManager(
         map, this.mapbox, this.tripService, this.uiService, this.notifierService, this.visitPopupEl, this.routePopupEl,
         this.placeTooltipEl, this.routeTooltipEl, this.selectorVisible, this.selectorPos, this.layersReady, this.injector
@@ -313,7 +330,8 @@ export class MapHandler implements OnInit, OnDestroy {
     const user = this.authService.user();
     const trip = this.tripService.trip();
 
-    const expectedTripId = this.tripService.navigationService.tripId();
+    const expectedTripId = this.tripService.navigationService.tripId()
+      ?? this.activatedRoute.snapshot.paramMap.get('tripId');
     if (expectedTripId && !trip) return;
 
     const map = this.map();

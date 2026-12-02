@@ -1,7 +1,7 @@
 import {Injectable, inject, signal, effect, computed, untracked, Signal} from '@angular/core';
 import {
-  Observable, tap, forkJoin, switchMap, catchError, throwError, shareReplay,
-  finalize, EMPTY, of, combineLatest, Subject, defaultIfEmpty
+  Observable, tap, forkJoin, switchMap, catchError, throwError, shareReplay, concat, from,
+  finalize, EMPTY, of, combineLatest, Subject, defaultIfEmpty, filter, take, timeout
 } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { ApiService } from './api';
@@ -31,6 +31,7 @@ import {IPlaceBooking, NewPlaceBooking, PlaceBooking, UpdatePlaceBooking} from '
 import {IRouteBooking, NewRouteBooking, RouteBooking, UpdateRouteBooking} from '../models/route-booking';
 import { NavigationService } from './navigation';
 import { hasChanges } from '../utils/changes';
+import { TripCacheService, splitPackage } from './trip-cache';
 
 
 export type ExpenseOwnerType =
@@ -51,6 +52,12 @@ export class TripService {
   mockService = inject(MockService);
   routingService = inject(RoutingService);
   notifierService = inject(NotificationService);
+  cache = inject(TripCacheService);
+  private readonly roleConfirmed$ = toObservable(this.authService.roleConfirmed);
+  private shownTripPackages = new Map<string, TripDataPackage>();
+  private shownTrips = new Map<string, Trip>();
+  private shownPlanPackages = new Map<string, PlanDataPackage>();
+  private shownPlans = new Map<string, Plan>();
 
   private readonly resetInteractionSubject = new Subject<void>();
   readonly resetInteraction$ = this.resetInteractionSubject.asObservable();
@@ -60,16 +67,23 @@ export class TripService {
   }
 
   private readonly refreshTripsTrigger = signal<number>(0);
+  readonly tripsLoaded = signal(false);
+  readonly dataSource = signal<'none' | 'cache' | 'network'>('none');
+  readonly synced = signal(false);
+  readonly offline = signal(false);
   readonly trips = toSignal(
     combineLatest([
       toObservable(this.authService.user),
+      toObservable(this.authService.authReady),
       toObservable(this.navigationService.tripId),
       toObservable(this.refreshTripsTrigger)
     ]).pipe(
-      switchMap(([user, tripId, _refreshCount]) => {
-        if (!user?.uid && !tripId) return of([]);
+      switchMap(([user, ready, tripId, _refreshCount]) => {
+        if (!ready) return of([]);
+        if (!user?.uid && !tripId) { this.tripsLoaded.set(true); return of([]); }
         return this.loadTrips().pipe(
           map((rawTrips: IUserTrip[]) => {
+            this.tripsLoaded.set(true);
             const trips = rawTrips.map(t => new UserTrip(t));
             return trips;
           })
@@ -86,17 +100,12 @@ export class TripService {
   readonly trip = toSignal(
     combineLatest([
       toObservable(this.navigationService.tripId),
-      toObservable(this.trips)
+      toObservable(this.authService.user),
+      toObservable(this.authService.authReady)
     ]).pipe(
       // tap(() => this.triggerReset()),
-      switchMap(([id, tripsSummary]) => {
-        if (!id || !tripsSummary) return of(null);
-        const tripExists = tripsSummary.some((t: any) => t.id === id);
-        if (!tripExists && !environment.useMock) {
-          console.warn(`Trip ID ${id} not found in user summary.`);
-          this.notifierService.notify("This trip doesn't exist.", true);
-          return of(null);
-        }
+      switchMap(([id, user, ready]) => {
+        if (!id || !ready) return of(null);
         return this.loadTrip(id);
       }),
       catchError((err) => {
@@ -108,15 +117,48 @@ export class TripService {
   );
 
   // plan RAW data fetch
-  private readonly planRaw$ = toObservable(this.navigationService.planId).pipe(
-    switchMap(planId => {
+  private readonly planRaw$ = combineLatest([
+    toObservable(this.navigationService.planId),
+    toObservable(this.authService.authReady),
+    toObservable(this.authService.user)
+  ]).pipe(
+    switchMap(([planId, ready]) => {
+      if (!ready) return of(null);
       if (!planId) return of(null);
       if (this.loadingPlanId() === planId) return EMPTY;
       this.loadingPlanId.set(planId);
       const dataSource$: Observable<PlanDataPackage> = !environment.useMock
         ? this.apiService.get<PlanDataPackage>(`plans/${planId}`)
         : this.mockService.fetchPlanMockAggregate(planId);
-      return dataSource$.pipe(finalize(() => this.loadingPlanId.set(null)));
+      const uid = this.authService.user()?.uid ?? null;
+      const cached$ = from((async () => {
+        const [publicPkg, privatePkg] = await Promise.all([
+          this.cache.readPlan(planId), uid ? this.cache.readPlanPrivate(planId, uid) : Promise.resolve(null)
+        ]);
+        if (!publicPkg) return null;
+        const role = this.authService.roleConfirmed() ? this.authService.confirmedRole() : null;
+        return this.mergePlanPrivate(publicPkg, role && role !== 'owner' && role !== 'member' ? null : privatePkg);
+      })());
+      const network$ = dataSource$.pipe(
+        switchMap(data => this.roleConfirmed$.pipe(
+          filter(Boolean), take(1), timeout({ first: 8000 }),
+          switchMap(() => from((async () => {
+            const role = this.authService.confirmedRole();
+            await this.cache.writePlan(planId, data, { uid, role });
+            if (role !== 'owner' && role !== 'member') {
+              await this.cache.clearPlanPrivate(planId);
+              return { ...data, traverses: data.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined })) } as PlanDataPackage;
+            }
+            return data;
+          })()))
+        )),
+        catchError(() => { this.offline.set(true); return EMPTY; })
+      );
+      return concat(cached$, network$).pipe(
+        switchMap(data => data ? of(data) : EMPTY),
+        catchError(() => { this.offline.set(true); return EMPTY; }),
+        finalize(() => this.loadingPlanId.set(null))
+      );
     }),
     catchError(() => of(null)),
     shareReplay(1)
@@ -128,9 +170,16 @@ export class TripService {
       // tap(() => this.triggerReset()),
       map(([trip, planData]) => {
         if (!trip || !planData) return null;
+        const key = planData.plan.id;
+        const previous = this.shownPlanPackages.get(key);
+        const existing = this.shownPlans.get(key);
+        if (existing && previous && JSON.stringify(previous) === JSON.stringify(planData)) return existing;
         const visits    = planData.visits.map(v => new Visit(v, this)); // resolves place from trip via `this`
         const traverses = planData.traverses.map(t => new Traverse(t, this));
-        return new Plan(planData.plan, visits, traverses, this);
+        const plan = new Plan(planData.plan, visits, traverses, this);
+        this.shownPlanPackages.set(key, planData);
+        this.shownPlans.set(key, plan);
+        return plan;
       })
     ),
     { initialValue: null }
@@ -146,11 +195,25 @@ export class TripService {
   private readonly danglingRentalFixesInFlight = new Set<string>();
 
   constructor() {
+    let previousUserId: string | null | undefined;
+    let previousTripId: string | null | undefined;
+    effect(() => {
+      const tripId = this.navigationService.tripId();
+      if (tripId !== previousTripId) {
+        this.dataSource.set('none'); this.synced.set(false); this.offline.set(false);
+        this.authService.tripSynced.set(false);
+        previousTripId = tripId;
+      }
+    });
     effect(() => {
       const userId = this.authService.user()?.uid;
-      if (!userId) {
-        untracked(() => this.resetState());
+      const ready = this.authService.authReady();
+      if (ready && previousUserId && previousUserId !== userId) {
+        const tripId = this.navigationService.tripId();
+        if (tripId) this.dropPrivateView(tripId);
+        if (!userId) untracked(() => this.resetState());
       }
+      if (ready) previousUserId = userId ?? null;
     });
 
     effect(() => {
@@ -199,34 +262,94 @@ export class TripService {
     this.navigationService.setPlanId(null);
   }
 
+  private dropPrivateView(tripId: string) {
+    const trip = this.shownTrips.get(tripId);
+    trip?.expenses.set(new Map()); trip?.placeBookings.set(new Map());
+    trip?.routeBookings.set(new Map()); trip?.members.set([]);
+    const raw = this.shownTripPackages.get(tripId);
+    if (raw) this.shownTripPackages.set(tripId, { ...raw, expenses: [], placeBookings: [], routeBookings: [], members: [] });
+    const planId = this.navigationService.planId();
+    if (planId) {
+      this.shownPlans.get(planId)?.traversesArray().forEach(t => {
+        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+      });
+      const planData = this.shownPlanPackages.get(planId);
+      if (planData) this.shownPlanPackages.set(planId, {
+        ...planData,
+        traverses: planData.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined }))
+      });
+    }
+  }
+
   // ── LOAD ─────────────────────────────────────────────────────────────────
+
+  private tripsFromMeta(data: TripsDataPackage, confirmed = false): IUserTrip[] {
+    const activeId = this.navigationService.tripId();
+    const role = (data.trips.find(t => String(t.id) === String(activeId))?.role as any) ?? null;
+    if (confirmed) {
+      this.authService.confirmedRole.set(role);
+      this.authService.roleConfirmed.set(true);
+    }
+    if (confirmed && activeId && role !== 'owner' && role !== 'member') {
+      void this.cache.clearTripPrivate(activeId);
+      const planId = this.navigationService.planId();
+      if (planId) void this.cache.clearPlanPrivate(planId);
+      this.authService.hintRole.set(null);
+      const trip = this.shownTrips.get(activeId);
+      if (trip) {
+        trip.expenses.set(new Map()); trip.placeBookings.set(new Map());
+        trip.routeBookings.set(new Map()); trip.members.set([]);
+      }
+      this.plan()?.traversesArray().forEach(t => {
+        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+      });
+    }
+    return data.trips.map(trip => ({
+      id: trip.id.toString(), name: trip.name, role: trip.role,
+      owner_name: trip.owner_name ?? undefined, priority: trip.priority,
+      plans: data.plans.filter((plan: any) => plan.trip_id.toString() === trip.id.toString())
+        .map(plan => ({ id: plan.id.toString(), name: plan.name, priority: plan.priority, trip_id: plan.trip_id.toString() }))
+        .sort((a, b) => b.priority - a.priority)
+    }));
+  }
 
   loadTrips(): Observable<IUserTrip[]> {
     const tripId = this.navigationService.tripId() ?? '';
     const dataSource$: Observable<TripsDataPackage> = !environment.useMock
       ? this.apiService.get<TripsDataPackage>(`trips/${tripId}/meta`)
       : this.mockService.fetchTripsMockAggregate();
-
-    return dataSource$.pipe(
-      map(data => {
-        return data.trips.map(trip => ({
-          id: trip.id.toString(),
-          name: trip.name,
-          role: trip.role,
-          owner_name: trip.owner_name ?? undefined,
-          priority: trip.priority,
-          plans: data.plans
-            .filter((plan: any) => plan.trip_id.toString() === trip.id.toString())
-            .map(plan => ({
-              id: plan.id.toString(),
-              name: plan.name,
-              priority: plan.priority,
-              trip_id: plan.trip_id.toString()
-            }))
-            .sort((a, b) => b.priority - a.priority)
-        }));
+    const cached$ = from(this.cache.readMeta(tripId)).pipe(map(meta => meta ? this.tripsFromMeta(meta) : []));
+    const network$ = dataSource$.pipe(
+      tap(meta => {
+        if (!meta.trips.some(t => String(t.id) === String(tripId)) && tripId && !environment.useMock) {
+          this.notifierService.notify("This trip doesn't exist.", true);
+        }
+      }),
+      tap(meta => { void this.cache.writeMeta(tripId, meta); }),
+      map(meta => this.tripsFromMeta(meta, true)),
+      catchError(err => {
+        this.offline.set(true);
+        if (err?.status === 401 || err?.status === 403) {
+          if (tripId) {
+            void this.cache.clearTripPrivate(tripId);
+            const trip = this.shownTrips.get(tripId);
+            trip?.expenses.set(new Map()); trip?.placeBookings.set(new Map());
+            trip?.routeBookings.set(new Map()); trip?.members.set([]);
+          }
+          const activePlanId = this.navigationService.planId();
+          if (activePlanId) {
+            void this.cache.clearPlanPrivate(activePlanId);
+            this.plan()?.traversesArray().forEach(t => {
+              t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+            });
+          }
+          this.authService.confirmedRole.set(null); this.authService.hintRole.set(null);
+          this.authService.roleConfirmed.set(true);
+        }
+        return EMPTY;
       })
     );
+    return concat(cached$, network$);
   }
 
   loadTrip(tripId: string): Observable<Trip> {
@@ -237,27 +360,98 @@ export class TripService {
       ? this.apiService.get<TripDataPackage>(`trips/${tripId}`)
       : this.mockService.fetchTripMockAggregate(tripId);
 
-    return dataSource$.pipe(
-      map(data => {
-        const members       = (data.members ?? []).map(m => new TripMember(m, this));
-        const countries     = data.countries.map(c => new Country(c, this));
-        const countryNotes  = data.countryNotes.map(n => new CountryNote(n, this));
-        const seasons       = data.seasons.map((s: any) => new Season(s, this));
-        const places        = data.places.map(p => new Place({...p, lng: p.lat, lat: p.lng}, this));
-        const activities    = data.activities.map(a => new Activity(a, this));
-        const placeNotes    = data.placeNotes.map(n => new PlaceNote(n, this));
-        const routes        = data.routes.map((r: any) => new Route({...r, target: r.destination}, this));
-        const routeNotes    = data.routeNotes.map(n => new RouteNote(n, this));
-        const expenses      = (data.expenses ?? []).map(e => new Expense(e, this));
-        const placeBookings = (data.placeBookings ?? []).map(b => new PlaceBooking(b, this));
-        const routeBookings = (data.routeBookings ?? []).map(b => new RouteBooking(b, this));
-        return new Trip(
-          data.trip, members, countries, countryNotes, seasons, places, activities,
-          placeNotes, routes, routeNotes, expenses, placeBookings, routeBookings, this
-        );
+    const uid = this.authService.user()?.uid ?? null;
+    const cached$ = from((async () => {
+      const [publicPkg, privateRecord] = await Promise.all([
+        this.cache.readTrip(tripId),
+        uid ? this.cache.readTripPrivate(tripId, uid) : Promise.resolve(null)
+      ]);
+      if (!publicPkg) return null;
+      const confirmedRole = this.authService.roleConfirmed() ? this.authService.confirmedRole() : null;
+      const allowedPrivate = confirmedRole && confirmedRole !== 'owner' && confirmedRole !== 'member' ? null : privateRecord;
+      if (allowedPrivate) this.authService.hintRole.set(allowedPrivate.role);
+      else this.authService.hintRole.set(null);
+      const merged = { ...publicPkg, ...(allowedPrivate?.data ?? {}), expenses: allowedPrivate?.data.expenses ?? [], placeBookings: allowedPrivate?.data.placeBookings ?? [], routeBookings: allowedPrivate?.data.routeBookings ?? [], members: allowedPrivate?.data.members ?? [] } as TripDataPackage;
+      return merged;
+    })()).pipe(
+      map(pkg => {
+        if (!pkg) return null;
+        this.dataSource.set('cache'); this.synced.set(false); this.offline.set(false);
+        this.shownTripPackages.set(tripId, pkg);
+        const trip = this.buildTrip(pkg);
+        this.shownTrips.set(tripId, trip);
+        return trip;
       }),
-      finalize(() => this.loadingTripId.set(null))
+      filter((trip): trip is Trip => trip !== null)
     );
+    const network$ = dataSource$.pipe(
+      switchMap(data => this.roleConfirmed$.pipe(
+        filter(Boolean), take(1), timeout({ first: 8000 }),
+        switchMap(() => from((async () => {
+          const role = this.authService.confirmedRole();
+          await this.cache.writeTrip(tripId, data, { uid, role });
+          if (role !== 'owner' && role !== 'member') {
+            await this.cache.clearTripPrivate(tripId);
+            this.authService.hintRole.set(null);
+            data = { ...data, expenses: [], placeBookings: [], routeBookings: [], members: [] };
+          }
+          const previous = this.shownTripPackages.get(tripId);
+          let trip = this.shownTrips.get(tripId);
+          const publicChanged = !previous || JSON.stringify(splitPackage(previous).public) !== JSON.stringify(splitPackage(data).public);
+          const privateChanged = !previous || JSON.stringify(splitPackage(previous).private) !== JSON.stringify(splitPackage(data).private);
+          if (!trip || publicChanged || privateChanged) {
+            trip = this.buildTrip(data);
+            this.shownTrips.set(tripId, trip);
+            this.shownTripPackages.set(tripId, data);
+          }
+          this.synced.set(true); this.offline.set(false); this.dataSource.set('network');
+          this.authService.tripSynced.set(true);
+          return trip;
+        })()))
+      )),
+      catchError(err => {
+        if (err?.status === 401 || err?.status === 403) {
+          void this.cache.clearTripPrivate(tripId);
+          const planId = this.navigationService.planId();
+          if (planId) void this.cache.clearPlanPrivate(planId);
+          this.authService.hintRole.set(null);
+          this.authService.confirmedRole.set(null);
+          const cachedTrip = this.shownTrips.get(tripId);
+          cachedTrip?.expenses.set(new Map()); cachedTrip?.placeBookings.set(new Map());
+          cachedTrip?.routeBookings.set(new Map()); cachedTrip?.members.set([]);
+        }
+        this.offline.set(true); this.authService.tripSynced.set(false);
+        return this.shownTrips.has(tripId) ? of(this.shownTrips.get(tripId)!) : throwError(() => err);
+      })
+    );
+    return new Observable<Trip>(subscriber => {
+      const subscription = concat(cached$, network$).subscribe(subscriber);
+      return () => { this.loadingTripId.set(null); subscription.unsubscribe(); };
+    });
+  }
+
+  private mergePlanPrivate(publicPkg: PlanDataPackage, privatePkg: Partial<PlanDataPackage> | null): PlanDataPackage {
+    const byId = (privatePkg as any)?.traverses ?? {};
+    return {
+      ...publicPkg,
+      traverses: publicPkg.traverses.map(t => ({ ...t, ...(t.id ? byId[t.id] ?? {} : {}) }))
+    };
+  }
+
+  private buildTrip(data: TripDataPackage): Trip {
+    const members = (data.members ?? []).map(m => new TripMember(m, this));
+    const countries = data.countries.map(c => new Country(c, this));
+    const countryNotes = data.countryNotes.map(n => new CountryNote(n, this));
+    const seasons = data.seasons.map((s: any) => new Season(s, this));
+    const places = data.places.map(p => new Place({ ...p, lng: p.lat, lat: p.lng }, this));
+    const activities = data.activities.map(a => new Activity(a, this));
+    const placeNotes = data.placeNotes.map(n => new PlaceNote(n, this));
+    const routes = data.routes.map((r: any) => new Route({ ...r, target: r.destination }, this));
+    const routeNotes = data.routeNotes.map(n => new RouteNote(n, this));
+    const expenses = (data.expenses ?? []).map(e => new Expense(e, this));
+    const placeBookings = (data.placeBookings ?? []).map(b => new PlaceBooking(b, this));
+    const routeBookings = (data.routeBookings ?? []).map(b => new RouteBooking(b, this));
+    return new Trip(data.trip, members, countries, countryNotes, seasons, places, activities, placeNotes, routes, routeNotes, expenses, placeBookings, routeBookings, this);
   }
 
   loadPlan(planId: string): Observable<Plan> {

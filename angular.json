@@ -23,6 +23,11 @@
                 "glob": "**/*",
                 "input": "public"
               },
+              {
+                "glob": "*.js",
+                "input": "node_modules/mapbox-gl/dist/esm",
+                "output": "mapbox-gl/esm"
+              },
               "src/favicon.ico",
               "src/favicon.svg"
             ],
@@ -61,6 +66,11 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+        "options": {
+          "prebundle": {
+            "exclude": ["mapbox-gl"]
+          }
+        },
           "configurations": {
             "production": {
               "buildTarget": "tripl:build:production"

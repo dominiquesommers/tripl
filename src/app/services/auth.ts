@@ -12,6 +12,7 @@ import {
 import { environment } from '../../environments/environment';
 import { ApiService } from './api';
 import { NavigationService } from './navigation';
+import { TripCacheService } from './trip-cache';
 
 export const MOCK_USER = {
   uid: 'offline-dev-id',
@@ -19,6 +20,7 @@ export const MOCK_USER = {
   photoURL: 'https://ui-avatars.com/api/?name=Dev+User&background=0D8ABC&color=fff',
   email: 'dev@dev.local'
 };
+export type Role = 'owner' | 'member' | 'viewer';
 
 @Injectable({
   providedIn: 'root'
@@ -26,6 +28,7 @@ export const MOCK_USER = {
 export class AuthService {
   private apiService = inject(ApiService);
   private navigationService = inject(NavigationService);
+  private cache = inject(TripCacheService);
 
   private platformId = inject(PLATFORM_ID);
   private auth;
@@ -36,18 +39,24 @@ export class AuthService {
     isPlatformBrowser(this.platformId) ? navigator.onLine : true
   );
   readonly isDevMode = signal<boolean>(environment.useOfflineMode);
+  readonly authReady = signal<boolean>(environment.useOfflineMode);
+  readonly confirmedRole = signal<Role | null>(null);
+  readonly roleConfirmed = signal(false);
+  readonly hintRole = signal<Role | null>(null);
+  readonly canViewPrivate = computed(() => ['owner', 'member'].includes(this.confirmedRole() ?? this.hintRole() ?? ''));
 
   // 2. Derived State Signals
   readonly user = computed(() => {
     return this.isDevMode() ? MOCK_USER : this._user();
   });
 
-  readonly canEdit = signal<boolean>(false);
+  private readonly permissionGranted = signal<boolean>(false);
+  readonly tripSynced = signal<boolean>(false);
+  readonly canEdit = computed(() => this.permissionGranted() && this.tripSynced());
 
   readonly isPublicMode = computed(() => {
     if (this.isDevMode()) return false;
-    if (!this._user()) return true;
-    return !this.canEdit();
+    return !this.canViewPrivate();
   });
 
 
@@ -81,6 +90,7 @@ export class AuthService {
         (user as any).photoURL = cleanUrl;
       }
       this._user.set(user);
+      this.authReady.set(true);
     });
   }
 
@@ -88,22 +98,26 @@ export class AuthService {
     const user = this.user();
     const tripId = this.navigationService.tripId();
     const isDev = this.isDevMode();
+    this.tripSynced.set(false);
+    this.confirmedRole.set(null);
+    this.roleConfirmed.set(false);
+    this.hintRole.set(null);
 
     if (isDev) {
       // If Dev Mode, assume edit access
-      this.canEdit.set(true);
+      this.permissionGranted.set(true);
       return;
     }
 
-    if (!user || !tripId) {
-      this.canEdit.set(false);
+    if (!this.authReady() || !user || !tripId) {
+      this.permissionGranted.set(false);
       return;
     }
 
     this.apiService.get<{ canEdit: boolean }>(`auth/${tripId}/permissions`)
       .subscribe({
-        next: (res) => this.canEdit.set(res.canEdit),
-        error: () => this.canEdit.set(false)
+        next: (res) => this.permissionGranted.set(res.canEdit),
+        error: () => this.permissionGranted.set(false)
       });
   });
 
@@ -136,6 +150,12 @@ export class AuthService {
 
   async logout() {
     try {
+      await this.cache.clearAllPrivate();
+      this.hintRole.set(null);
+      this.confirmedRole.set(null);
+      this.roleConfirmed.set(false);
+      this.tripSynced.set(false);
+      this.permissionGranted.set(false);
       await signOut(this.auth);
       this._user.set(null);
     } catch (error) {

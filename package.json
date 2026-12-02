@@ -47,8 +47,9 @@
     "date-fns": "^4.1.0",
     "express": "^5.1.0",
     "firebase": "^12.7.0",
+    "idb-keyval": "^6.3.0",
     "lucide-angular": "^0.562.0",
-    "mapbox-gl": "^3.17.0",
+    "mapbox-gl": "^3.25.0",
     "ng2-charts": "^8.0.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"

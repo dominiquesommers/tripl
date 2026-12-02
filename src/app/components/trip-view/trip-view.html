@@ -10,6 +10,11 @@
   <app-map></app-map>
 
   <div class="ui-overlay">
+    @if (tripService.dataSource() === 'cache') {
+      <div class="cache-status" role="status">
+        {{ tripService.offline() ? 'Cached · offline' : 'Cached · syncing…' }}
+      </div>
+    }
     @if (tripService.trips() && !uiService.drawingState().active && !uiService.isCustomSearchActive()) {
       <app-trip-bubble></app-trip-bubble>
     }

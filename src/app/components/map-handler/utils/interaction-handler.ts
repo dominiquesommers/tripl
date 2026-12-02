@@ -368,38 +368,42 @@ export class MapInteractionManager {
       (e.originalEvent as any)._routeClicked = true;
 
       const feature = e.features?.[0];
-      const routeId = feature?.properties?.['routeId'];
-      const featureId = feature?.id;
+      console.log(feature);
+      return;
+      // const routeId = feature?.properties?.['routeId'];
+      // const featureId = feature?.id;
 
-      if (!routeId || featureId === undefined) return;
-      const route = this.tripService.trip()?.routes()?.get(routeId);
-      if (!this.uiService.drawingState().active) {
-        this.uiService.selectRoute(route?.id ?? null, e.lngLat);
-      } else if (route) {
-        const targetPlace = route?.target;
-        if (targetPlace && (this.uiService.drawingState().sourceVisit?.place === route?.source)) {
-          this.uiService.drawingState.update(s => ({...s, preselectedRoute: route}));
-          const drawingSource = this.map.getSource('drawing-line') as mapboxgl.GeoJSONSource;
-          if (drawingSource) drawingSource.setData({ type: 'FeatureCollection', features: [] });
-          this.map.getCanvas().style.cursor = 'pointer';
-          this.uiService.triggerFlyTo({center: [targetPlace.lng, targetPlace.lat], zoom: Math.max(this.map.getZoom(), 7)});
-          this.toggleMapInteractions(false);
-        }
-      }
+      // if (!routeId || featureId === undefined) return;
+      // const route = this.tripService.trip()?.routes()?.get(routeId);
+      // if (!this.uiService.drawingState().active) {
+      //   this.uiService.selectRoute(route?.id ?? null, e.lngLat);
+      // } else if (route) {
+      //   const targetPlace = route?.target;
+      //   if (targetPlace && (this.uiService.drawingState().sourceVisit?.place === route?.source)) {
+      //     this.uiService.drawingState.update(s => ({...s, preselectedRoute: route}));
+      //     const drawingSource = this.map.getSource('drawing-line') as mapboxgl.GeoJSONSource;
+      //     if (drawingSource) drawingSource.setData({ type: 'FeatureCollection', features: [] });
+      //     this.map.getCanvas().style.cursor = 'pointer';
+      //     this.uiService.triggerFlyTo({center: [targetPlace.lng, targetPlace.lat], zoom: Math.max(this.map.getZoom(), 7)});
+      //     this.toggleMapInteractions(false);
+      //   }
+      // }
     });
 
     this.map.on('mouseenter', ['route-icons', 'route-icons-aligned'], (e) => {
       if (this.uiService.hoveredPlace()) return;
       const feature = e.features?.[0];
-      const routeId = feature?.properties?.['routeId'];
-      const featureId = feature?.id;
+      console.log(feature);
+      return;
+      // const routeId = feature?.properties?.['routeId'];
+      // const featureId = feature?.id;
 
-      if (!routeId || featureId === undefined) return;
-      this.map.getCanvas().style.cursor = 'pointer';
-      this.clearTimers();
-      const route = this.tripService.trip()?.routes()?.get(routeId);
-      this.uiService.hoveredRoute.set(route ?? null);
-      this.currentRouteTooltipCoords = e.lngLat;
+      // if (!routeId || featureId === undefined) return;
+      // this.map.getCanvas().style.cursor = 'pointer';
+      // this.clearTimers();
+      // const route = this.tripService.trip()?.routes()?.get(routeId);
+      // this.uiService.hoveredRoute.set(route ?? null);
+      // this.currentRouteTooltipCoords = e.lngLat;
     });
 
     this.map.on('mouseleave', ['route-icons', 'route-icons-aligned'], () => {
