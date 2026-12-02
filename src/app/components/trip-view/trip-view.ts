@@ -10,6 +10,7 @@ import { SidePanel } from '../side-panel/side-panel';
 import { LoadingSpinner } from '../loading-spinner/loading-spinner';
 import { UserPlan } from '../../models/user';
 import { NavigationService } from '../../services/navigation';
+import { PwaLaunchService } from '../../services/pwa-launch';
 
 
 @Component({
@@ -31,6 +32,7 @@ export class TripView implements OnInit {
   navigationService = inject(NavigationService);
   uiService = inject(UiService);
   router = inject(Router);
+  private readonly pwaLaunchService = inject(PwaLaunchService);
 
   tripId = input<string>();
   planId = input<string>();
