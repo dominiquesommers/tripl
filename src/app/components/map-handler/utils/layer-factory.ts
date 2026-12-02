@@ -40,7 +40,7 @@ export class MapLayerManager {
   }
 
   // The helper accepts raw GeoJSON, not a Signal
-  public updateRouteData(data: any) { //GeoJSON.FeatureCollection) {
+  public updateRouteData(data: GeoJSON.FeatureCollection) {
     const source = this.map.getSource('all-routes') as GeoJSONSource;
     if (this.routesLayerReady() && source) {
       source.setData(data);
