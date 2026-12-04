@@ -13,6 +13,7 @@ import {
   WritableSignal
 } from '@angular/core';
 import {Route, RouteType} from '../../../models/route';
+import type {Plan} from '../../../models/plan';
 import {Visit} from '../../../models/visit';
 import {filter, of, switchMap, take} from 'rxjs';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -27,6 +28,7 @@ export class MapInteractionManager {
   private hoveredMarker?: Marker | null;
   private routeTooltip?: any;
   private currentRouteTooltipCoords?: LngLatLike | null;
+  private lastCameraPlan: Plan | null = null;
 
   private selectionResolver: ((type: RouteType | null) => void) | null = null;
 
@@ -112,8 +114,15 @@ export class MapInteractionManager {
 
       effect(() => {
         const plan = this.tripService.plan();
-        if (!plan || !map) return;
-        this.map.flyTo({center: [plan.lat, plan.lng], zoom: plan.zoom, essential: true});
+        const layersReady = this.layersReady();
+        if (!plan || !layersReady || this.lastCameraPlan === plan) return;
+
+        this.lastCameraPlan = plan;
+        this.map.flyTo({
+          center: [plan.lat, plan.lng],
+          zoom: plan.zoom,
+          essential: true
+        });
       });
 
       this.uiService.flyToRequested$
