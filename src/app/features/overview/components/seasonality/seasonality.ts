@@ -1,20 +1,155 @@
-import { Component, computed, inject } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, inject, QueryList, signal, ViewChildren } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TripService } from '../../../../services/trip';
 import {Season} from '../../../../models/season';
 import {COUNTRY_FLAGS} from '../../../../components/map-handler/config/countries.config';
 import { SeasonalityService } from '../../../../services/seasonality';
+import { UiService } from '../../../../services/ui';
+import { LucideAngularModule } from 'lucide-angular';
+import { fromEvent, take } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-seasonality',
-  imports: [CommonModule],
+  imports: [CommonModule, LucideAngularModule],
   templateUrl: './seasonality.html',
   styleUrl: './seasonality.css'
 })
-export class Seasonality {
+export class Seasonality implements AfterViewInit {
   tripService = inject(TripService);
   seasonalityService = inject(SeasonalityService);
+  uiService = inject(UiService);
+  private readonly destroyRef = inject(DestroyRef);
   private hoverTimeout: any;
+
+  @ViewChildren('seasonRow') seasonRows!: QueryList<ElementRef<HTMLElement>>;
+
+  readonly showTodayButton = signal(false);
+  readonly todayButtonPosition = signal<'top' | 'bottom'>('top');
+  readonly todayButtonIcon = signal<'arrow-up-to-line' | 'arrow-down-to-line'>('arrow-up-to-line');
+  readonly todayButtonLeft = signal(0);
+  readonly todayButtonTop = signal<number | null>(null);
+  readonly todayButtonBottom = signal<number | null>(null);
+  private scrollContainer: HTMLElement | null = null;
+
+  ngAfterViewInit() {
+    if (this.seasonRows.length > 0) {
+      this.initializeScrollBehavior();
+    } else {
+      this.seasonRows.changes.pipe(take(1)).subscribe(() => {
+        this.initializeScrollBehavior();
+      });
+    }
+  }
+
+  private initializeScrollBehavior() {
+    // Let the overview panel's tab-change scroll reset finish before restoring this tab's row.
+    requestAnimationFrame(() => {
+      this.restoreScrollPosition();
+      this.watchCurrentVisitVisibility();
+    });
+  }
+
+  private restoreScrollPosition() {
+    const lastSelectedId = this.uiService.lastSelectedVisitId();
+    if (lastSelectedId && this.scrollToVisit(lastSelectedId, 'auto')) return;
+    this.scrollToCurrentVisit('smooth');
+  }
+
+  private scrollToVisit(visitId: string, behavior: ScrollBehavior): boolean {
+    const targetIndex = this.seasonalityService.rows().findIndex(row => row.visitIds.includes(visitId));
+    if (targetIndex < 0) return false;
+
+    const scrollIndex = Math.max(0, targetIndex - 2);
+    const row = this.seasonRows.toArray()[scrollIndex]?.nativeElement;
+    if (!row) return false;
+
+    row.scrollIntoView({ behavior, block: 'start' });
+    return true;
+  }
+
+  private scrollToCurrentVisit(behavior: ScrollBehavior) {
+    const itinerary = this.tripService.plan()?.itinerary() ?? [];
+    const targetIndex = this.currentVisitIndex();
+    if (targetIndex < 0) return;
+
+    const visit = itinerary[targetIndex];
+    this.uiService.lastSelectedVisitId.set(visit.id);
+    this.scrollToVisit(visit.id, behavior);
+  }
+
+  private currentVisitIndex(): number {
+    const itinerary = this.tripService.plan()?.itinerary() ?? [];
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const currentIndex = itinerary.findIndex(visit => {
+      const entry = visit.entryDate();
+      const exit = visit.exitDate();
+      return !!entry && !!exit && today >= entry && today < exit;
+    });
+    if (currentIndex >= 0) return currentIndex;
+    return itinerary.findIndex(visit => {
+      const entry = visit.entryDate();
+      return !!entry && entry > today;
+    });
+  }
+
+  private watchCurrentVisitVisibility() {
+    this.scrollContainer = this.seasonRows.first?.nativeElement.closest('.feature-content') ?? null;
+    if (!this.scrollContainer) return;
+
+    fromEvent(this.scrollContainer, 'scroll', { passive: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.updateTodayButton());
+    fromEvent(window, 'resize')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.updateTodayButton());
+    this.updateTodayButton();
+  }
+
+  private updateTodayButton() {
+    const itinerary = this.tripService.plan()?.itinerary() ?? [];
+    const targetIndex = this.currentVisitIndex();
+    const targetVisitId = targetIndex < 0 ? null : itinerary[targetIndex].id;
+    const seasonRows = this.seasonalityService.rows();
+    const seasonRowIndex = targetVisitId
+      ? seasonRows.findIndex(row => row.visitIds.includes(targetVisitId))
+      : -1;
+    const targetRow = seasonRowIndex < 0 ? null : this.seasonRows.toArray()[seasonRowIndex]?.nativeElement;
+    const container = this.scrollContainer;
+    if (!targetRow || !container) {
+      this.showTodayButton.set(false);
+      return;
+    }
+
+    const rowBounds = targetRow.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    const panelBounds = container.closest('.panel-container')?.getBoundingClientRect();
+    const originLeft = panelBounds?.left ?? 0;
+    const originTop = panelBounds?.top ?? 0;
+    const originBottom = panelBounds?.bottom ?? window.innerHeight;
+    this.todayButtonLeft.set(containerBounds.left + containerBounds.width / 2 - originLeft);
+
+    const isAbove = rowBounds.bottom <= containerBounds.top;
+    const isBelow = rowBounds.top >= containerBounds.bottom;
+    this.showTodayButton.set(isAbove || isBelow);
+    if (isAbove) {
+      this.todayButtonPosition.set('top');
+      this.todayButtonIcon.set('arrow-up-to-line');
+      this.todayButtonTop.set(containerBounds.top - originTop + 26);
+      this.todayButtonBottom.set(null);
+    } else if (isBelow) {
+      this.todayButtonPosition.set('bottom');
+      this.todayButtonIcon.set('arrow-down-to-line');
+      this.todayButtonTop.set(null);
+      this.todayButtonBottom.set(originBottom - containerBounds.bottom + 44);
+    }
+  }
+
+  jumpToToday() {
+    this.scrollToCurrentVisit('smooth');
+  }
 
   readonly monthKeys = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 

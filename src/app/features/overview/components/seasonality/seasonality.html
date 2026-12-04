@@ -1,3 +1,14 @@
+@if (showTodayButton()) {
+  <div class="today-button-anchor" [class.at-bottom]="todayButtonPosition() === 'bottom'"
+       [style.left.px]="todayButtonLeft()" [style.top.px]="todayButtonTop()"
+       [style.bottom.px]="todayButtonBottom()">
+    <button class="today-button" type="button" (click)="jumpToToday()">
+      <lucide-icon [name]="todayButtonIcon()" [size]="14"></lucide-icon>
+      Today
+    </button>
+  </div>
+}
+
 <div class="seasonality-card">
   <div class="table-header">
     <div class="label-col total-score" [style.color]="getColor(seasonalityService.totalScore(), 1)">
@@ -11,7 +22,7 @@
 
   <div class="table-body">
     @for (row of seasonalityService.rows(); track $index) {
-      <div class="season-row">
+      <div class="season-row" #seasonRow>
         <div class="label-col" [title]="row.season.description()">
           <span class="flag-icon">{{ row.flag }}</span>
           <span class="season-abbr">{{ row.abbr }}</span>

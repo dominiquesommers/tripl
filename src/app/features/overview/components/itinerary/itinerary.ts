@@ -150,6 +150,7 @@ export class Itinerary implements AfterViewInit {
     const targetIndex = this.currentVisitIndex();
 
     if (targetIndex === -1) return; // trip is over or no dates set
+    this.uiService.lastSelectedVisitId.set(itinerary[targetIndex].id);
 
     // Scroll to two visits before for natural padding
     const scrollIndex = Math.max(0, targetIndex - 2);

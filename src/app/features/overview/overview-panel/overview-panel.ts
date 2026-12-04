@@ -1,4 +1,4 @@
-import {Component, computed, inject, ViewChild, TemplateRef, Input, ChangeDetectionStrategy} from '@angular/core';
+import {AfterViewInit, Component, computed, effect, inject, Injector, ViewChild, ElementRef, TemplateRef, Input, ChangeDetectionStrategy} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TabBar } from '../../../components/tab-bar/tab-bar';
 import { Itinerary } from '../components/itinerary/itinerary';
@@ -99,16 +99,26 @@ export class WarningsBadge {
   templateUrl: './overview-panel.html',
   styleUrl: './overview-panel.css'
 })
-export class OverviewPanel {
+export class OverviewPanel implements AfterViewInit {
+  @ViewChild('featureContent') featureContent!: ElementRef<HTMLElement>;
   @ViewChild('costTabBadge', { static: true }) costTabBadge!: TemplateRef<unknown>;
   @ViewChild('warningsTabBadge', { static: true }) warningsTabBadge!: TemplateRef<unknown>;
 
   uiService = inject(UiService);
+  private readonly injector = inject(Injector);
   authService = inject(AuthService);
   tripService = inject(TripService);
   seasonalityService = inject(SeasonalityService);
   costService = inject(CostService);
   warningsService = inject(WarningsService);
+
+  ngAfterViewInit() {
+    effect(() => {
+      if (this.uiService.activeTab() !== 'itinerary') {
+        this.featureContent.nativeElement.scrollTop = 0;
+      }
+    }, { injector: this.injector });
+  }
 
   isPeek = computed(() => this.uiService.isMobile() && this.uiService.sheetState() === 'peek');
 

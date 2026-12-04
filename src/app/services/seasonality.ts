@@ -30,6 +30,7 @@ export class SeasonalityService {
         if (lastRow && lastRow.season.id === season.id) {
           lastRow.days += days;
           lastRow.sumScore += visit.calculateSeasonScore();
+          lastRow.visitIds.push(visit.id);
           lastRow.segments.push({ start: visit.entryDate(), end: visit.exitDate() });
   
           Object.entries(visit.monthDays()).forEach(([m, d]) => {
@@ -45,6 +46,7 @@ export class SeasonalityService {
             countryName: country?.name,
             days: days,
             sumScore: visit.calculateSeasonScore(),
+            visitIds: [visit.id],
             monthDaysMap: { ...visit.monthDays() },
             segments: [{ start: visit.entryDate(), end: visit.exitDate() }]
           });

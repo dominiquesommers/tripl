@@ -1,3 +1,46 @@
+:host {
+  display: block;
+}
+
+.today-button-anchor {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.today-button-anchor.at-bottom {
+  transform: translate(-50%, 0);
+}
+
+.today-button-anchor.at-bottom .today-button {
+  transform: translateY(-100%);
+}
+
+.today-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: rgba(30, 30, 35, 0.2) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: 10px 0 30px rgba(0, 0, 0, 0.3) !important;
+  backdrop-filter: blur(30px) saturate(120%) !important;
+  -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
+  border-radius: 999px;
+  color: white;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.today-button:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+
 .seasonality-card {
   margin-top: 6px;
   margin-left: -1px;
@@ -12,6 +55,10 @@
   gap: 2px;
   height: 23px;
   margin-bottom: 2px;
+}
+
+.season-row {
+  scroll-margin-top: 28px;
 }
 
 .table-header {
