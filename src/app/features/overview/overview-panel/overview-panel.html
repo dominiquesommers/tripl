@@ -33,6 +33,6 @@
   <app-tab-bar
     [tabs]="overviewTabs()"
     [activeTab]="uiService.activeTab()"
-    (tabSelected)="uiService.requestedTab.set($event)">
+    (tabSelected)="uiService.requestTab($event)">
   </app-tab-bar>
 </div>

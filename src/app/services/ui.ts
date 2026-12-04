@@ -58,6 +58,9 @@ export class UiService {
   });
 
   readonly requestedTab = signal<string | null>(null);
+  readonly lastOverviewTab = signal('itinerary');
+  readonly lastPlaceTab = signal('bookings');
+  readonly lastRouteTab = signal('bookings');
   readonly activeTab = computed(() => {
     const vId = this.selectedVisitId();
     const rId = this.selectedRouteId();
@@ -118,6 +121,9 @@ export class UiService {
       if (this.selectedVisitId() !== vId) this.selectedVisitId.set(vId);
       if (vId) this.lastSelectedVisitId.set(vId);
       if (this.selectedRouteId() !== rId) this.selectedRouteId.set(rId);
+      // Only treat a query-param change as a new preference when it did not come
+      // from a tab already selected by the UI/service itself.
+      if (tab && this.requestedTab() !== tab) this.rememberTabForContext(tab, vId, rId);
       if (this.requestedTab() !== tab) this.requestedTab.set(tab);
     });
 
@@ -174,12 +180,27 @@ export class UiService {
     return (this.authService.isPublicMode() && this.PRIVILEGED_TABS.has(tab)) ? 'itinerary' : tab;
   }
 
+  requestTab(tab: string) {
+    this.requestedTab.set(tab);
+    this.rememberTabForContext(tab, this.selectedVisitId(), this.selectedRouteId());
+  }
+
+  private rememberTabForContext(tab: string, visitId: string | null, routeId: string | null) {
+    if (visitId && ['bookings', 'activities', 'notes', 'country'].includes(tab)) {
+      this.lastPlaceTab.set(tab);
+    } else if (routeId && ['bookings', 'notes', 'country'].includes(tab)) {
+      this.lastRouteTab.set(tab);
+    } else if (!visitId && !routeId && ['itinerary', 'seasonality', 'cost', 'warnings'].includes(tab)) {
+      this.lastOverviewTab.set(tab);
+    }
+  }
+
   selectVisit(id: string | null) {
     if (!id) return this.clearSelection();
     this.selectedRouteId.set(null);
     this.selectedVisitId.set(id);
     this.lastSelectedVisitId.set(id);
-    this.requestedTab.set(this.authService.isPublicMode() ? 'activities' : 'bookings');
+    this.requestedTab.set(this.lastPlaceTab());
   }
 
   selectRoute(id: string | null, coords?: LngLatLike, sourceVisitId?: string) {
@@ -200,14 +221,19 @@ export class UiService {
     } else {
       console.warn('not fast enough')
     }
-    this.requestedTab.set(this.authService.isPublicMode() ? 'notes' : 'bookings');
+    const defaultRouteTab = this.authService.isPublicMode() ? 'notes' : 'bookings';
+    const rememberedRouteTab = this.lastRouteTab();
+    const routeTab = rememberedRouteTab === 'country' && selectedRoute?.isCrossCountry()
+      ? defaultRouteTab
+      : rememberedRouteTab;
+    this.requestedTab.set(routeTab);
   }
 
   clearSelection(event?: Event) {
     if (event) event.stopPropagation();
     this.selectedVisitId.set(null);
     this.selectedRouteId.set(null);
-    this.requestedTab.set('itinerary');
+    this.requestedTab.set(this.lastOverviewTab());
   }
 
   triggerFlyTo(data: FlyToRequest) {
@@ -246,6 +272,9 @@ export class UiService {
     this.selectedRouteId.set(null);
     this.hoveredRoute.set(null);
     this.drawingState.set({ active: false, sourceVisit: null });
+    this.lastOverviewTab.set('itinerary');
+    this.lastPlaceTab.set(this.authService.isPublicMode() ? 'activities' : 'bookings');
+    this.lastRouteTab.set(this.authService.isPublicMode() ? 'notes' : 'bookings');
     this.requestedTab.set('itinerary');
     // this.selectedVisitId.set(null);
     // this.hoveredPlace.set(null);
