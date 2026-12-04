@@ -1,4 +1,4 @@
-import { AfterViewInit, computed, Component, ElementRef, inject, QueryList, ViewChildren } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, inject, QueryList, signal, ViewChildren } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TripService } from '../../../../services/trip';
 import { UiService } from '../../../../services/ui';
@@ -10,6 +10,8 @@ import {take} from 'rxjs';
 import {Cost, AggregateCostBreakdown} from '../../../../components/ui2/cost/cost';
 import { CostComparison } from '../../../../models/cost';
 import { Visit } from '../../../../models/visit';
+import { fromEvent } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 
 @Component({
@@ -23,17 +25,99 @@ export class Itinerary implements AfterViewInit {
   public tripService = inject(TripService);
   public uiService = inject(UiService);
   public authService = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly showTodayButton = signal(false);
+  readonly todayButtonPosition = signal<'top' | 'bottom'>('top');
+  readonly todayButtonIcon = signal<'arrow-up-to-line' | 'arrow-down-to-line'>('arrow-up-to-line');
+  readonly todayButtonLeft = signal(0);
+  readonly todayButtonTop = signal<number | null>(null);
+  readonly todayButtonBottom = signal<number | null>(null);
+  private scrollContainer: HTMLElement | null = null;
 
   @ViewChildren('visitRow') visitRows!: QueryList<ElementRef>;
 
   ngAfterViewInit() {
     if (this.visitRows.length > 0) {
-      this.scrollToCurrentVisit();
+      this.restoreScrollPosition();
+      this.watchCurrentVisitVisibility();
     } else {
       this.visitRows.changes.pipe(take(1)).subscribe(() => {
-        this.scrollToCurrentVisit();
+        this.restoreScrollPosition();
+        this.watchCurrentVisitVisibility();
       });
     }
+  }
+
+  private watchCurrentVisitVisibility() {
+    this.scrollContainer = this.visitRows.first?.nativeElement.closest('.feature-content') ?? null;
+    if (!this.scrollContainer) return;
+
+    fromEvent(this.scrollContainer, 'scroll', { passive: true })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.updateTodayButton());
+    fromEvent(window, 'resize')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.updateTodayButton());
+    this.updateTodayButton();
+  }
+
+  private updateTodayButton() {
+    const targetIndex = this.currentVisitIndex();
+    const targetRow = targetIndex < 0 ? null : this.visitRows.toArray()[targetIndex]?.nativeElement as HTMLElement | undefined;
+    const container = this.scrollContainer;
+    if (!targetRow || !container) {
+      this.showTodayButton.set(false);
+      return;
+    }
+
+    const rowBounds = targetRow.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    // The side panel uses backdrop-filter/transform, which establishes the fixed-positioning
+    // containing block. Express button offsets relative to that panel when present.
+    const positioningBounds = container.closest('.panel-container')?.getBoundingClientRect();
+    const originLeft = positioningBounds?.left ?? 0;
+    const originTop = positioningBounds?.top ?? 0;
+    const originBottom = positioningBounds?.bottom ?? window.innerHeight;
+    this.todayButtonLeft.set(containerBounds.left + containerBounds.width / 2 - originLeft);
+    const isAbove = rowBounds.bottom <= containerBounds.top;
+    const isBelow = rowBounds.top >= containerBounds.bottom;
+    this.showTodayButton.set(isAbove || isBelow);
+    if (isAbove) {
+      this.todayButtonPosition.set('top');
+      this.todayButtonIcon.set('arrow-up-to-line');
+      this.todayButtonTop.set(containerBounds.top - originTop + 8);
+      this.todayButtonBottom.set(null);
+    } else if (isBelow) {
+      this.todayButtonPosition.set('bottom');
+      this.todayButtonIcon.set('arrow-down-to-line');
+      this.todayButtonTop.set(null);
+      this.todayButtonBottom.set(originBottom - containerBounds.bottom + 44);
+    }
+  }
+
+  jumpToToday() {
+    this.scrollToCurrentVisit();
+  }
+
+  private restoreScrollPosition() {
+    const lastSelectedId = this.uiService.lastSelectedVisitId();
+    if (lastSelectedId && this.scrollToVisit(lastSelectedId)) return;
+    this.scrollToCurrentVisit();
+  }
+
+  private scrollToVisit(visitId: string): boolean {
+    const targetIndex = (this.tripService.plan()?.itinerary() ?? [])
+      .findIndex(visit => visit.id === visitId);
+    if (targetIndex < 0) return false;
+
+    // Keep the selected visit in context by showing two preceding visits when possible.
+    const scrollIndex = Math.max(0, targetIndex - 2);
+    const row = this.visitRows.toArray()[scrollIndex];
+    if (!row) return false;
+
+    row.nativeElement.scrollIntoView({ behavior: 'auto', block: 'start' });
+    return true;
   }
 
   private readonly categoryIcons: Record<string, string> = {
@@ -63,24 +147,7 @@ export class Itinerary implements AfterViewInit {
 
   private scrollToCurrentVisit() {
     const itinerary = this.tripService.plan()?.itinerary() ?? [];
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-
-    // Find index of current or next upcoming visit
-    let targetIndex = itinerary.findIndex(v => {
-      const entry = v.entryDate();
-      const exit  = v.exitDate();
-      if (!entry || !exit) return false;
-      return today >= entry && today < exit; // currently in this visit
-    });
-
-    // No current visit — find next upcoming
-    if (targetIndex === -1) {
-      targetIndex = itinerary.findIndex(v => {
-        const entry = v.entryDate();
-        return entry && entry > today;
-      });
-    }
+    const targetIndex = this.currentVisitIndex();
 
     if (targetIndex === -1) return; // trip is over or no dates set
 
@@ -93,6 +160,23 @@ export class Itinerary implements AfterViewInit {
         block: 'start',
       });
     }
+  }
+
+  private currentVisitIndex(): number {
+    const itinerary = this.tripService.plan()?.itinerary() ?? [];
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const currentIndex = itinerary.findIndex(visit => {
+      const entry = visit.entryDate();
+      const exit = visit.exitDate();
+      return !!entry && !!exit && today >= entry && today < exit;
+    });
+    if (currentIndex >= 0) return currentIndex;
+    return itinerary.findIndex(visit => {
+      const entry = visit.entryDate();
+      return !!entry && entry > today;
+    });
   }
 
   getRouteIcon(type: string | undefined | null): string {
@@ -114,13 +198,13 @@ export class Itinerary implements AfterViewInit {
     // it will automatically swap the component for us.
   }
 
-  onRouteClick(event: MouseEvent, route: any) {
+  onRouteClick(event: MouseEvent, route: any, sourceVisitId: string) {
     event.stopPropagation();
     this.uiService.triggerFlyTo({center: [
       (route.source.lng + route.target.lng) / 2,
       (route.source.lat + route.target.lat) / 2
     ]});
-    this.uiService.selectRoute(route.id);
+    this.uiService.selectRoute(route.id, undefined, sourceVisitId);
   }
 
   /**

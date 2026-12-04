@@ -43,6 +43,8 @@ export class UiService {
 
   // --- Interaction State ---
   selectedVisitId = signal<string | null>(null);
+  /** Remembers the last visit opened so the itinerary can restore its position. */
+  readonly lastSelectedVisitId = signal<string | null>(null);
   selectedRouteId = signal<string | null>(null);
   selectedVisit = computed(() => {
     const id = this.selectedVisitId();
@@ -114,6 +116,7 @@ export class UiService {
       const rId = params['routeId'] ?? null;
       const tab = params['tab'] ?? null;
       if (this.selectedVisitId() !== vId) this.selectedVisitId.set(vId);
+      if (vId) this.lastSelectedVisitId.set(vId);
       if (this.selectedRouteId() !== rId) this.selectedRouteId.set(rId);
       if (this.requestedTab() !== tab) this.requestedTab.set(tab);
     });
@@ -175,14 +178,23 @@ export class UiService {
     if (!id) return this.clearSelection();
     this.selectedRouteId.set(null);
     this.selectedVisitId.set(id);
+    this.lastSelectedVisitId.set(id);
     this.requestedTab.set(this.authService.isPublicMode() ? 'activities' : 'bookings');
   }
 
-  selectRoute(id: string | null, coords?: LngLatLike) {
+  selectRoute(id: string | null, coords?: LngLatLike, sourceVisitId?: string) {
     if (!id) return this.clearSelection();
     this.selectedVisitId.set(null);
     this.selectedRouteId.set(id);
     const selectedRoute = this.selectedRoute();
+    const itinerarySourceVisitId = sourceVisitId ?? this.tripService.plan()?.itineraryTraverses()
+      .filter(traverse => traverse.route_id === id)
+      .sort((a, b) => {
+        const aDate = a.source.entryDate()?.getTime() ?? Number.POSITIVE_INFINITY;
+        const bDate = b.source.entryDate()?.getTime() ?? Number.POSITIVE_INFINITY;
+        return aDate - bDate || a.source_visit_id.localeCompare(b.source_visit_id);
+      })[0]?.source_visit_id;
+    if (itinerarySourceVisitId) this.lastSelectedVisitId.set(itinerarySourceVisitId);
     if (selectedRoute) {
       selectedRoute.popupCoords = coords ?? selectedRoute.middlePoint();
     } else {
@@ -229,6 +241,7 @@ export class UiService {
 
   resetInteractionState() {
     this.selectedVisitId.set(null);
+    this.lastSelectedVisitId.set(null);
     this.hoveredPlace.set(null);
     this.selectedRouteId.set(null);
     this.hoveredRoute.set(null);

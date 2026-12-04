@@ -1,3 +1,14 @@
+@if (showTodayButton()) {
+  <div class="today-button-anchor" [class.at-bottom]="todayButtonPosition() === 'bottom'"
+       [style.left.px]="todayButtonLeft()" [style.top.px]="todayButtonTop()"
+       [style.bottom.px]="todayButtonBottom()">
+    <button class="today-button" type="button" (click)="jumpToToday()">
+      <lucide-icon [name]="todayButtonIcon()" [size]="14"></lucide-icon>
+      Today
+    </button>
+  </div>
+}
+
 <div class="itinerary-container">
   @for (visit of tripService.plan()?.itinerary() ?? []; track visit.id; let last = $last, first = $first) {
 
@@ -74,7 +85,7 @@
           <div class="spine-node-container">
             <div class="transport-icon-badge"
                  [style.background-color]="getRouteColor(traverse.route.type())"
-                 (click)="onRouteClick($event, traverse.route)">
+                 (click)="onRouteClick($event, traverse.route, visit.id)">
               <lucide-icon [name]="getRouteIcon(traverse.route.type())" [size]="16"></lucide-icon>
 
               @if (traverse.is_overnight()) {
