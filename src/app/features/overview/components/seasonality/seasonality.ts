@@ -51,6 +51,8 @@ export class Seasonality implements AfterViewInit {
   }
 
   private restoreScrollPosition() {
+    const scrollAnchorId = this.uiService.seasonalityScrollAnchorVisitId();
+    if (scrollAnchorId && this.scrollToVisit(scrollAnchorId, 'auto')) return;
     const lastSelectedId = this.uiService.lastSelectedVisitId();
     if (lastSelectedId && this.scrollToVisit(lastSelectedId, 'auto')) return;
     this.scrollToCurrentVisit('smooth');
@@ -75,6 +77,7 @@ export class Seasonality implements AfterViewInit {
 
     const visit = itinerary[targetIndex];
     this.uiService.lastSelectedVisitId.set(visit.id);
+    this.uiService.seasonalityScrollAnchorVisitId.set(visit.id);
     this.scrollToVisit(visit.id, behavior);
   }
 
@@ -101,11 +104,35 @@ export class Seasonality implements AfterViewInit {
 
     fromEvent(this.scrollContainer, 'scroll', { passive: true })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.updateTodayButton());
+      .subscribe(() => {
+        this.updateTodayButton();
+        this.updateScrollAnchor();
+      });
     fromEvent(window, 'resize')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.updateTodayButton());
     this.updateTodayButton();
+  }
+
+  private updateScrollAnchor() {
+    const container = this.scrollContainer;
+    if (!container) return;
+
+    const bounds = container.getBoundingClientRect();
+    const rows = this.seasonRows.toArray();
+    const visibleRowIndexes: number[] = [];
+    for (let index = 0; index < rows.length; index++) {
+      const rowBounds = rows[index].nativeElement.getBoundingClientRect();
+      if (rowBounds.top >= bounds.bottom) break;
+      if (rowBounds.bottom > bounds.top) visibleRowIndexes.push(index);
+    }
+    if (visibleRowIndexes.length === 0) return;
+
+    const anchorIndex = visibleRowIndexes[Math.min(2, visibleRowIndexes.length - 1)];
+    const anchorVisitId = this.seasonalityService.rows()[anchorIndex]?.visitIds[0];
+    if (anchorVisitId && this.uiService.seasonalityScrollAnchorVisitId() !== anchorVisitId) {
+      this.uiService.seasonalityScrollAnchorVisitId.set(anchorVisitId);
+    }
   }
 
   private updateTodayButton() {

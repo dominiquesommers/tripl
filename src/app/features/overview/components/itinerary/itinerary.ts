@@ -55,7 +55,10 @@ export class Itinerary implements AfterViewInit {
 
     fromEvent(this.scrollContainer, 'scroll', { passive: true })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(() => this.updateTodayButton());
+      .subscribe(() => {
+        this.updateTodayButton();
+        this.updateScrollAnchor();
+      });
     fromEvent(window, 'resize')
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.updateTodayButton());
@@ -96,11 +99,34 @@ export class Itinerary implements AfterViewInit {
     }
   }
 
+  private updateScrollAnchor() {
+    const container = this.scrollContainer;
+    if (!container) return;
+
+    const bounds = container.getBoundingClientRect();
+    const visibleRows: ElementRef[] = [];
+    for (const row of this.visitRows.toArray()) {
+      const rowBounds = row.nativeElement.getBoundingClientRect();
+      if (rowBounds.top >= bounds.bottom) break;
+      if (rowBounds.bottom > bounds.top) visibleRows.push(row);
+    }
+    if (visibleRows.length === 0) return;
+
+    const anchorRow = visibleRows[Math.min(2, visibleRows.length - 1)];
+    const rowIndex = this.visitRows.toArray().indexOf(anchorRow);
+    const visit = this.tripService.plan()?.itinerary()[rowIndex];
+    if (visit && this.uiService.itineraryScrollAnchorVisitId() !== visit.id) {
+      this.uiService.itineraryScrollAnchorVisitId.set(visit.id);
+    }
+  }
+
   jumpToToday() {
     this.scrollToCurrentVisit();
   }
 
   private restoreScrollPosition() {
+    const scrollAnchorId = this.uiService.itineraryScrollAnchorVisitId();
+    if (scrollAnchorId && this.scrollToVisit(scrollAnchorId)) return;
     const lastSelectedId = this.uiService.lastSelectedVisitId();
     if (lastSelectedId && this.scrollToVisit(lastSelectedId)) return;
     this.scrollToCurrentVisit();
@@ -151,6 +177,7 @@ export class Itinerary implements AfterViewInit {
 
     if (targetIndex === -1) return; // trip is over or no dates set
     this.uiService.lastSelectedVisitId.set(itinerary[targetIndex].id);
+    this.uiService.itineraryScrollAnchorVisitId.set(itinerary[targetIndex].id);
 
     // Scroll to two visits before for natural padding
     const scrollIndex = Math.max(0, targetIndex - 2);

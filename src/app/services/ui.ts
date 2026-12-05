@@ -43,8 +43,12 @@ export class UiService {
 
   // --- Interaction State ---
   selectedVisitId = signal<string | null>(null);
-  /** Remembers the last visit opened so the itinerary can restore its position. */
+  /** Remembers the last focused visit for seasonality and visit-context restoration. */
   readonly lastSelectedVisitId = signal<string | null>(null);
+  /** Visit used to restore the itinerary viewport independently of the selected visit. */
+  readonly itineraryScrollAnchorVisitId = signal<string | null>(null);
+  /** Visit used to restore the seasonality viewport independently of the selected visit. */
+  readonly seasonalityScrollAnchorVisitId = signal<string | null>(null);
   selectedRouteId = signal<string | null>(null);
   selectedVisit = computed(() => {
     const id = this.selectedVisitId();
@@ -119,8 +123,26 @@ export class UiService {
       const rId = params['routeId'] ?? null;
       const tab = params['tab'] ?? null;
       if (this.selectedVisitId() !== vId) this.selectedVisitId.set(vId);
-      if (vId) this.lastSelectedVisitId.set(vId);
+      if (vId) {
+        this.lastSelectedVisitId.set(vId);
+        this.itineraryScrollAnchorVisitId.set(vId);
+        this.seasonalityScrollAnchorVisitId.set(vId);
+      }
       if (this.selectedRouteId() !== rId) this.selectedRouteId.set(rId);
+      if (rId) {
+        const sourceVisitId = this.tripService.plan()?.itineraryTraverses()
+          .filter(traverse => traverse.route_id === rId)
+          .sort((a, b) => {
+            const aDate = a.source.entryDate()?.getTime() ?? Number.POSITIVE_INFINITY;
+            const bDate = b.source.entryDate()?.getTime() ?? Number.POSITIVE_INFINITY;
+            return aDate - bDate || a.source_visit_id.localeCompare(b.source_visit_id);
+          })[0]?.source_visit_id;
+        if (sourceVisitId) {
+          this.lastSelectedVisitId.set(sourceVisitId);
+          this.itineraryScrollAnchorVisitId.set(sourceVisitId);
+          this.seasonalityScrollAnchorVisitId.set(sourceVisitId);
+        }
+      }
       // Only treat a query-param change as a new preference when it did not come
       // from a tab already selected by the UI/service itself.
       if (tab && this.requestedTab() !== tab) this.rememberTabForContext(tab, vId, rId);
@@ -200,6 +222,8 @@ export class UiService {
     this.selectedRouteId.set(null);
     this.selectedVisitId.set(id);
     this.lastSelectedVisitId.set(id);
+    this.itineraryScrollAnchorVisitId.set(id);
+    this.seasonalityScrollAnchorVisitId.set(id);
     this.requestedTab.set(this.lastPlaceTab());
   }
 
@@ -215,7 +239,11 @@ export class UiService {
         const bDate = b.source.entryDate()?.getTime() ?? Number.POSITIVE_INFINITY;
         return aDate - bDate || a.source_visit_id.localeCompare(b.source_visit_id);
       })[0]?.source_visit_id;
-    if (itinerarySourceVisitId) this.lastSelectedVisitId.set(itinerarySourceVisitId);
+    if (itinerarySourceVisitId) {
+      this.lastSelectedVisitId.set(itinerarySourceVisitId);
+      this.itineraryScrollAnchorVisitId.set(itinerarySourceVisitId);
+      this.seasonalityScrollAnchorVisitId.set(itinerarySourceVisitId);
+    }
     if (selectedRoute) {
       selectedRoute.popupCoords = coords ?? selectedRoute.middlePoint();
     } else {
@@ -268,6 +296,8 @@ export class UiService {
   resetInteractionState() {
     this.selectedVisitId.set(null);
     this.lastSelectedVisitId.set(null);
+    this.itineraryScrollAnchorVisitId.set(null);
+    this.seasonalityScrollAnchorVisitId.set(null);
     this.hoveredPlace.set(null);
     this.selectedRouteId.set(null);
     this.hoveredRoute.set(null);
