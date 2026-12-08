@@ -10,110 +10,135 @@
 }
 
 <div class="itinerary-container">
-  @for (visit of tripService.plan()?.itinerary() ?? []; track visit.id; let last = $last, first = $first) {
+  @for (group of countryGroups(); track group.id) {
 
-    <div class="itinerary-row visit-row" #visitRow>
-      <div class="spine-column">
-
-        <div class="spine-line top-half"
-             [style.background-color]="getRouteColor(visit.previousTraverse()?.route?.type())"
-             [class.hidden]="first">
+    <section class="country-group">
+      @if (!group.first) {
+        <div class="header-rail"
+              [style.background-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())">
         </div>
-
-        <div class="spine-line bottom-half"
-             [style.background-color]="getRouteColor(visit.nextTraverse()?.route?.type())"
-             [class.hidden]="last"></div>
-
-        <div class="spine-node-anchor">
-          @if (!authService.isPublicMode()) {
-            <div class="status-indicator" [class]="visit.bookingStatus()"></div>
-          } @else {
-            <div class="node-small"></div>
-          }
-        </div>
-      </div>
-
-      <div class="content-column">
-        <div class="main-line">
-          <div class="place-label" >
-            <span class="flag-icon">{{ visit.place.country.flag }}</span>
-            <span class="place-name" (click)="onVisitClick(visit)">{{ visit.place.name() }}</span>
-          </div>
-          @if (!authService.isPublicMode()) {
-            <app-cost
-              [estimatedCost]="visit.place.cost().estimated.total"
-              [actualCost]="visit.place.cost().improvedEstimate.total"
-              [readonly]="true"
-              [aggregate]="true"
-              [breakdown]="breakdownFor(visit.place.cost())"
-              [decimalPlaces]="0">
-            </app-cost>
-          }
-        </div>
-
-        <div class="sub-line">
-          <span class="date-range">
-            @if (first) {
-              <app-date-picker
-                mode="date"
-                displayFormat="compact"
-                [value]="toDate(visit.entryDate())"
-                (valueChange)="onStartDateChange($event)">
-              </app-date-picker>
-            } @else {
-              {{ visit.entryDateString() }}
+      }
+      <div class="country-header" [class.layover-only]="group.layoverOnly">
+        <div class="spine-column"></div>
+        <div class="header-content">
+          <span class="header-name">{{ group.name }}</span>
+          <span class="header-flag">{{ group.flag }}</span>
+          <span class="header-meta">
+            @if (group.dateRange) {
+              {{ group.dateRange }}
             }
-
-            @if (visit.entryDateString() !== visit.exitDateString()) {
-              — {{ visit.exitDateString() }}
-            }
-            @if (visit.nights() > 0) {
-              <span class="nights-count">
-                ({{ visit.nights() }} {{ visit.nights() === 1 ? 'night' : 'nights' }})
-              </span>
+            @if (group.nights > 0) {
+              ({{ group.nights }} {{ group.nights === 1 ? 'night' : 'nights' }})
             }
           </span>
         </div>
       </div>
-    </div>
 
-    @if (visit.nextTraverse(); as traverse) {
-      <div class="itinerary-row transit-row">
-        <div class="spine-column">
-          <div class="spine-line full" [style.background-color]="getRouteColor(traverse.route.type())"></div>
+      @for (entry of group.entries; track entry.visit.id) {
 
-          <div class="spine-node-container">
-            <div class="transport-icon-badge"
-                 [style.background-color]="getRouteColor(traverse.route.type())"
-                 (click)="onRouteClick($event, traverse.route, visit.id)">
-              <lucide-icon [name]="getRouteIcon(traverse.route.type())" [size]="16"></lucide-icon>
+        <div class="itinerary-row visit-row" [class.layover]="entry.layover" #visitRow>
+          <div class="spine-column">
 
-              @if (traverse.is_overnight()) {
-                <div class="overnight-indicator" title="Overnight travel">
-                  <lucide-icon name="moon" [size]="10"></lucide-icon>
-                </div>
-              }
+            <div class="spine-line top-half"
+                 [style.background-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
+                 [class.hidden]="entry.first">
+            </div>
 
+            <div class="spine-line bottom-half"
+                 [style.background-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
+                 [class.hidden]="entry.last"></div>
+
+            <div class="spine-node-anchor">
               @if (!authService.isPublicMode()) {
-                <div class="status-indicator" [class]="traverse.bookingStatus()"></div>
+                <div class="status-indicator" [class]="entry.visit.bookingStatus()"></div>
+              } @else {
+                <div class="node-small"></div>
               }
+            </div>
+          </div>
+
+          <div class="content-column">
+            <div class="main-line">
+              <div class="place-label">
+                <span class="place-name" (click)="onVisitClick(entry.visit)">{{ entry.visit.place.name() }}</span>
+              </div>
+              @if (!authService.isPublicMode()) {
+                <!-- <app-cost
+                  [estimatedCost]="entry.visit.place.cost().estimated.total"
+                  [actualCost]="entry.visit.place.cost().improvedEstimate.total"
+                  [readonly]="true"
+                  [aggregate]="true"
+                  [breakdown]="breakdownFor(entry.visit.place.cost())"
+                  [decimalPlaces]="0">
+                </app-cost> -->
+              }
+            </div>
+
+            <div class="sub-line">
+              <span class="date-range">
+                @if (entry.first) {
+                  <app-date-picker
+                    mode="date"
+                    displayFormat="compact"
+                    [value]="toDate(entry.visit.entryDate())"
+                    (valueChange)="onStartDateChange($event)">
+                  </app-date-picker>
+                } @else {
+                  {{ entry.visit.entryDateString() }}
+                }
+
+                @if (entry.visit.entryDateString() !== entry.visit.entryDateString()) {
+                  — {{ entry.visit.entryDateString() }}
+                }
+                @if (entry.visit.nights() > 0) {
+                  <span class="nights-count">
+                    ({{ entry.visit.nights() }} {{ entry.visit.nights() === 1 ? 'night' : 'nights' }})
+                  </span>
+                }
+              </span>
             </div>
           </div>
         </div>
 
-        <div class="content-column transit-details">
-          @if (!authService.isPublicMode()) {
-            <app-cost
-              [estimatedCost]="traverse.cost_().estimated.total"
-              [actualCost]="traverse.cost_().improvedEstimate.total"
-              [readonly]="true"
-              [aggregate]="true"
-              [breakdown]="breakdownFor(traverse.cost_())"
-              [decimalPlaces]="0">
-            </app-cost>
-          }
-        </div>
-      </div>
-    }
+        @if (entry.visit.nextTraverse(); as traverse) {
+          <div class="itinerary-row transit-row">
+            <div class="spine-column">
+              <div class="spine-line full" [style.background-color]="getRouteColor(traverse.route.type())"></div>
+
+              <div class="spine-node-container">
+                <div class="transport-icon-badge"
+                     [style.background-color]="getRouteColor(traverse.route.type())"
+                     (click)="onRouteClick($event, traverse.route, entry.visit.id)">
+                  <lucide-icon [name]="getRouteIcon(traverse.route.type())" [size]="16"></lucide-icon>
+
+                  @if (traverse.is_overnight()) {
+                    <div class="overnight-indicator" title="Overnight travel">
+                      <lucide-icon name="moon" [size]="10"></lucide-icon>
+                    </div>
+                  }
+
+                  @if (!authService.isPublicMode()) {
+                    <div class="status-indicator" [class]="traverse.bookingStatus()"></div>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="content-column transit-details">
+              @if (!authService.isPublicMode()) {
+                <!-- <app-cost
+                  [estimatedCost]="traverse.cost_().estimated.total"
+                  [actualCost]="traverse.cost_().improvedEstimate.total"
+                  [readonly]="true"
+                  [aggregate]="true"
+                  [breakdown]="breakdownFor(traverse.cost_())"
+                  [decimalPlaces]="0">
+                </app-cost> -->
+              }
+            </div>
+          </div>
+        }
+      }
+    </section>
   }
 </div>

@@ -49,11 +49,109 @@
   padding: 10px 0;
 }
 
+/* Each country group is its own wrapper so its sticky header is pushed away by the next group's header. */
+.country-group {
+  display: block;
+  position: relative;
+}
+
+/* Non-sticky rail segment that fills the header's slot at the top of the group */
+.header-rail {
+  position: absolute;
+  top: 0;
+  left: 15px; /* centre of the 30px spine column */
+  width: 2px;
+  height: 26px; /* = .country-header height */
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
 .itinerary-row {
   display: grid;
   grid-template-columns: 30px 1fr;
   /*min-height: 44px;*/
   position: relative;
+}
+
+/* Keep scrollIntoView targets from hiding under the sticky country header (header height + small gap). */
+.visit-row {
+  scroll-margin-top: 28px;
+}
+
+/* COUNTRY HEADER (sticky) */
+.country-header {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  /* align-items: center; */
+  position: sticky;
+  top: 0;
+  /* Above the rail nodes/status dots of the rows scrolling underneath (those use z-index up to 10) */
+  z-index: 15;
+  height: 26px;
+  pointer-events: none;
+  /* background: rgba(22, 22, 26, 0.55); */
+  /* backdrop-filter: blur(14px); */
+  /* -webkit-backdrop-filter: blur(14px); */
+}
+
+.country-header .spine-column {
+  align-self: stretch;
+}
+
+/* Rail continues through the header, in the colour of the route that leads into this country */
+/* .country-header .spine-line {
+  top: 0;
+  bottom: 0;
+} */
+
+.header-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 6px;
+  pointer-events: auto;
+  /* Background only over the content column */
+  /* background: rgba(22, 22, 26, 0.55); */
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  /* border-bottom: 0.5px solid rgba(255, 255, 255, 0.06); */
+}
+
+.header-flag {
+  font-size: 22px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.header-name {
+  font-size: 18px;
+  font-weight: 600;
+  /* color: rgba(255, 255, 255, 0.6); */
+  white-space: nowrap;
+}
+
+.header-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* Country that is only passed through (all layovers): quieter header */
+.country-header.layover-only .header-name {
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.country-header.layover-only .header-flag {
+  opacity: 0.6;
+}
+
+.country-header.layover-only .header-meta {
+  color: rgba(255, 255, 255, 0.35);
 }
 
 /* SPINE & ALIGNMENT */
@@ -165,8 +263,8 @@
 }
 
 .place-name {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 500;
   line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
@@ -174,13 +272,6 @@
   display: block;
   min-width: 0;
   cursor: pointer;
-}
-
-.flag-icon {
-  font-size: 22px;
-  line-height: 20px;
-  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
-  flex-shrink: 0;
 }
 
 .cost-tag, .transit-cost {
@@ -238,6 +329,55 @@
   font-size: 11px;
   color: rgba(255, 255, 255, 0.5);
   align-self: flex-start;
+}
+
+/* LAYOVERS (nights === 0): smaller, quieter and more compact than stays.
+   Node/rail offsets are recalculated for the smaller row: name line-height 16px + 3px padding => centre at 11px. */
+.visit-row.layover .content-column {
+  padding: 3px 6px 2px;
+}
+
+.visit-row.layover .place-name {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.visit-row.layover .sub-line {
+  margin-bottom: -12px;
+}
+
+.visit-row.layover .date-range {
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.visit-row.layover app-cost {
+  transform: scale(0.65);
+  opacity: 0.55;
+}
+
+.visit-row.layover .spine-node-anchor {
+  top: 8px;
+}
+
+.visit-row.layover .spine-line.top-half {
+  height: 10px;
+}
+
+.visit-row.layover .spine-line.bottom-half {
+  top: 10px;
+}
+
+.visit-row.layover .status-indicator {
+  width: 6px;
+  height: 6px;
+}
+
+.visit-row.layover .node-small {
+  width: 5px;
+  height: 5px;
 }
 
 /* Status indicator */

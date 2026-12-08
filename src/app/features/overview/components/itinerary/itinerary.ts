@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, inject, QueryList, signal, ViewChildren } from '@angular/core';
+import { AfterViewInit, Component, computed, DestroyRef, ElementRef, inject, QueryList, signal, ViewChildren } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TripService } from '../../../../services/trip';
 import { UiService } from '../../../../services/ui';
@@ -13,11 +13,33 @@ import { Visit } from '../../../../models/visit';
 import { fromEvent } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+interface ItineraryEntry {
+  visit: Visit;
+  first: boolean;   // first visit of the whole itinerary
+  last: boolean;    // last visit of the whole itinerary
+  layover: boolean; // nights() === 0
+}
+
+interface CountryGroup {
+  id: string;
+  flag: string;
+  name: string;
+  dateRange: string;
+  nights: number;
+  layoverOnly: boolean;
+  first: boolean;   // first group of the itinerary (no incoming rail line)
+  entries: ItineraryEntry[];
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Sticky country header height (px) + a small gap. Keep in sync with .country-header in the CSS.
+const HEADER_OFFSET = 28;
 
 @Component({
   selector: 'app-itinerary',
   standalone: true,
-  imports: [CommonModule, LucideAngularModule, DatePicker, Cost],
+  imports: [CommonModule, LucideAngularModule, DatePicker],
   templateUrl: './itinerary.html',
   styleUrl: './itinerary.css'
 })
@@ -35,7 +57,52 @@ export class Itinerary implements AfterViewInit {
   readonly todayButtonBottom = signal<number | null>(null);
   private scrollContainer: HTMLElement | null = null;
 
+  // Row refs stay a flat list in itinerary order, even though rows are now nested in country groups.
   @ViewChildren('visitRow') visitRows!: QueryList<ElementRef>;
+
+  private readonly itinerary = computed(() => this.tripService.plan()?.itinerary() ?? []);
+
+  /** Dates in the list omit the year unless it differs from the year of the trip's first visit. */
+  private readonly tripStartYear = computed(() =>
+    this.itinerary()[0]?.entryDate()?.getUTCFullYear() ?? null
+  );
+
+  /** Consecutive visits in the same country, each rendered under one sticky header. */
+  readonly countryGroups = computed<CountryGroup[]>(() => {
+    const itinerary = this.itinerary();
+    const buckets: { flag: string; name: string; entries: ItineraryEntry[] }[] = [];
+
+    itinerary.forEach((visit, index) => {
+      const country = visit.place.country;
+      const entry: ItineraryEntry = {
+        visit,
+        first: index === 0,
+        last: index === itinerary.length - 1,
+        layover: visit.nights() === 0,
+      };
+      const current = buckets[buckets.length - 1];
+      if (current && current.flag === country.flag) {
+        current.entries.push(entry);
+      } else {
+        buckets.push({ flag: country.flag, name: country.name, entries: [entry] });
+      }
+    });
+
+    return buckets.map((bucket, index) => {
+      const firstVisit = bucket.entries[0].visit;
+      const lastVisit = bucket.entries[bucket.entries.length - 1].visit;
+      return {
+        id: firstVisit.id,
+        flag: bucket.flag,
+        name: bucket.name,
+        dateRange: `${firstVisit.entryDateString()} - ${lastVisit.exitDateString()}`,
+        nights: bucket.entries.reduce((sum, entry) => sum + entry.visit.nights(), 0),
+        layoverOnly: bucket.entries.every(entry => entry.layover),
+        first: index === 0,
+        entries: bucket.entries,
+      };
+    });
+  });
 
   ngAfterViewInit() {
     if (this.visitRows.length > 0) {
@@ -83,13 +150,15 @@ export class Itinerary implements AfterViewInit {
     const originTop = positioningBounds?.top ?? 0;
     const originBottom = positioningBounds?.bottom ?? window.innerHeight;
     this.todayButtonLeft.set(containerBounds.left + containerBounds.width / 2 - originLeft);
-    const isAbove = rowBounds.bottom <= containerBounds.top;
+    // Rows hidden behind the sticky country header count as scrolled out of view.
+    const isAbove = rowBounds.bottom <= containerBounds.top + HEADER_OFFSET;
     const isBelow = rowBounds.top >= containerBounds.bottom;
     this.showTodayButton.set(isAbove || isBelow);
     if (isAbove) {
       this.todayButtonPosition.set('top');
       this.todayButtonIcon.set('arrow-up-to-line');
-      this.todayButtonTop.set(containerBounds.top - originTop + 8);
+      // Sit below the sticky country header instead of covering it.
+      this.todayButtonTop.set(containerBounds.top - originTop + HEADER_OFFSET + 6);
       this.todayButtonBottom.set(null);
     } else if (isBelow) {
       this.todayButtonPosition.set('bottom');
@@ -108,7 +177,7 @@ export class Itinerary implements AfterViewInit {
     for (const row of this.visitRows.toArray()) {
       const rowBounds = row.nativeElement.getBoundingClientRect();
       if (rowBounds.top >= bounds.bottom) break;
-      if (rowBounds.bottom > bounds.top) visibleRows.push(row);
+      if (rowBounds.bottom > bounds.top + HEADER_OFFSET) visibleRows.push(row);
     }
     if (visibleRows.length === 0) return;
 
@@ -142,6 +211,7 @@ export class Itinerary implements AfterViewInit {
     const row = this.visitRows.toArray()[scrollIndex];
     if (!row) return false;
 
+    // .visit-row has a scroll-margin-top so the sticky country header doesn't cover it.
     row.nativeElement.scrollIntoView({ behavior: 'auto', block: 'start' });
     return true;
   }
