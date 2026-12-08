@@ -345,6 +345,17 @@ textarea {
   border-radius: 16px;
   transition: background 0.2s ease;
 }
+
+.note-item.done {
+  background: rgba(16, 185, 129, 0.07);
+  border-color: rgba(52, 211, 153, 0.24);
+}
+
+.note-status-icon.done {
+  flex: 0 0 auto;
+  color: #34d399;
+}
+
 /* --- Polish --- */
 .note-item.excluded {
   opacity: 0.4;

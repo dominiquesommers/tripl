@@ -46,7 +46,17 @@ export class Country {
   ];
 
   notes = computed<CountryNote[]>(() => {
-    return this.country().notes();
+    const order = (note: CountryNote) => {
+      if (!this.authService.canEdit()) return 0;
+      if (note.status() === 'excluded') return 3;
+      if (note.status() === 'skipped') return 2;
+      if (note.isDone()) return 1;
+      return 0;
+    };
+
+    return [...this.country().notes()].sort((a, b) =>
+      order(a) - order(b) || a.id.localeCompare(b.id)
+    );
   });
 
   constructor() {

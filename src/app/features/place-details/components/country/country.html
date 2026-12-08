@@ -76,11 +76,15 @@
   <h3 class="section-title">Notes</h3>
   @for (note of notes(); track note.id) {
     <div class="note-item"
-     [class.excluded]="note.status() === 'excluded'"
-     [class.skipped]="note.status() === 'skipped'">
+     [class.excluded]="authService.canEdit() && note.status() === 'excluded'"
+     [class.skipped]="authService.canEdit() && note.status() === 'skipped'"
+     [class.done]="authService.canEdit() && note.isDone()">
 
       @if (authService.canEdit()) {
         <div class="note-actions-top">
+          @if (note.isDone()) {
+            <lucide-icon name="check" class="note-status-icon done" [size]="14" title="Done"></lucide-icon>
+          }
           @if (note.status() !== 'excluded' && note.status() === 'skipped') {
             <lucide-icon name="skip-forward" class="icon-btn skip" [size]="14" title="Marked as skipped"></lucide-icon>
           }

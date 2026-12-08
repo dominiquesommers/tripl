@@ -31,7 +31,17 @@ export class Notes {
   isAdding = signal(false);
 
   notes = computed<PlaceNote[]>(() => {
-    return this.place().notes();
+    const order = (note: PlaceNote) => {
+      if (!this.authService.canEdit()) return 0;
+      if (note.status() === 'excluded') return 3;
+      if (note.status() === 'skipped') return 2;
+      if (note.isDone()) return 1;
+      return 0;
+    };
+
+    return [...this.place().notes()].sort((a, b) =>
+      order(a) - order(b) || a.id.localeCompare(b.id)
+    );
   });
 
   constructor() {

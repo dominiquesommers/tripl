@@ -2,21 +2,21 @@
 <!--  <h3 class="section-title">Activities</h3>-->
   @for (act of activities(); track act.id) {
     <div class="activity-item"
-     [class.excluded]="act.status() === 'excluded'"
-     [class.skipped]="act.status() === 'skipped'"
-     [class.done]="act.isDone()">
+     [class.excluded]="authService.canEdit() && act.status() === 'excluded'"
+     [class.skipped]="authService.canEdit() && act.status() === 'skipped'"
+     [class.done]="authService.canEdit() &&act.isDone()">
 
       <div class="activity-actions-top">
-        @if (act.isDone()) {
-          <lucide-icon name="check" class="activity-status-icon done" [size]="14" title="Done"></lucide-icon>
-        }
-        @if (act.status() === 'skipped') {
-          <lucide-icon name="skip-forward" class="activity-status-icon skipped" [size]="14" title="Marked as skipped"></lucide-icon>
-        }
-        @if (act.status() === 'excluded') {
-          <lucide-icon name="eye-off" class="activity-status-icon" [size]="14" title="Excluded from trip planning"></lucide-icon>
-        }
         @if (authService.canEdit()) {
+          @if (act.isDone()) {
+            <lucide-icon name="check" class="activity-status-icon done" [size]="14" title="Done"></lucide-icon>
+          }
+          @if (act.status() === 'skipped') {
+            <lucide-icon name="skip-forward" class="activity-status-icon skipped" [size]="14" title="Marked as skipped"></lucide-icon>
+          }
+          @if (act.status() === 'excluded') {
+            <lucide-icon name="eye-off" class="activity-status-icon" [size]="14" title="Excluded from trip planning"></lucide-icon>
+          }
           <app-overlay-menu [actions]="activityMenuActions" [context]="act" triggerTooltip="Activity options" />
         }
       </div>
