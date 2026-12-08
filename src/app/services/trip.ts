@@ -14,7 +14,7 @@ import {Place, NewPlace, UpdatePlace, IPlace} from '../models/place';
 import {IVisit, NewVisit, UpdateVisit, Visit} from '../models/visit';
 import { AuthService } from './auth';
 import {ITraverse, NewTraverse, Traverse, UpdateTraverse} from '../models/traverse';
-import {IRoute, NewRoute, Route, RouteType, UpdateRoute} from '../models/route';
+import {IRoute, NewRoute, Route, RouteType, TourCostBasis, UpdateRoute} from '../models/route';
 import {ROUTE_ICONS, LAND_MODES} from '../components/map-handler/config/map-styles.config';
 import {environment} from '../../environments/environment';
 import {MockService} from './mock';
