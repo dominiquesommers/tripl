@@ -32,7 +32,17 @@ export class Activities {
   isAdding = signal(false);
 
   activities = computed<Activity[]>(() => {
-    return this.place().activities();
+    const order = (activity: Activity) => {
+      if (!this.authService.canEdit()) return 0;
+      if (activity.status() === 'excluded') return 3;
+      if (activity.status() === 'skipped') return 2;
+      if (activity.isDone()) return 1;
+      return 0;
+    };
+
+    return [...this.place().activities()].sort((a, b) =>
+      order(a) - order(b) || a.id.localeCompare(b.id)
+    );
   });
 
   constructor() {

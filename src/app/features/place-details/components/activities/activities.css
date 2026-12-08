@@ -29,18 +29,6 @@
   text-decoration-color: rgba(245, 158, 11, 0.5);
 }
 
-/* --- Skip icon button --- */
-.icon-btn.skip:hover {
-  color: #f59e0b; /* amber, distinct from blue (visibility) and red (delete) */
-  background: rgba(245, 158, 11, 0.1);
-}
-
-/* Keep it visibly "on" once active, same treatment as .excluded gets on .visibility */
-.activity-item.skipped .icon-btn.skip {
-  opacity: 0.8;
-  color: #f59e0b;
-}
-
 .activity-header {
   display: flex;
   align-items: center;
@@ -221,6 +209,12 @@ textarea {
   border-radius: 16px;
   transition: background 0.2s ease;
 }
+
+.activity-item.done {
+  background: rgba(16, 185, 129, 0.07);
+  border-color: rgba(52, 211, 153, 0.24);
+}
+
 /* --- Polish --- */
 .activity-item.excluded {
   opacity: 0.4;
@@ -316,36 +310,15 @@ textarea {
   z-index: 20;
 }
 
-/* Base style for icons: hidden by default */
-.activity-actions-top .icon-btn {
-  opacity: 0;
-  transition: all 0.2s ease;
-  background: transparent;
-  border: none;
+.activity-status-icon {
+  flex: 0 0 auto;
   color: rgba(255, 255, 255, 0.6);
-  padding: 5px;
-  border-radius: 6px;
 }
 
-/* Show icons on hover */
-.activity-item:hover .icon-btn {
-  opacity: 1;
-  transform: translateY(0);
+.activity-status-icon.done {
+  color: #34d399;
 }
 
-/* Individual Icon Hover Colors */
-.icon-btn.visibility:hover {
-  color: #3b82f6; /* Blue for visibility */
-  background: rgba(59, 130, 246, 0.1);
-}
-
-.icon-btn.delete:hover {
-  color: #ef4444; /* Red for delete */
-  background: rgba(239, 68, 68, 0.1);
-}
-
-/* If the item is ALREADY excluded, keep the eye-off icon visible but dim */
-.activity-item.excluded .icon-btn.visibility {
-  opacity: 0.6;
-  color: #8e8e93;
+.activity-status-icon.skipped {
+  color: #f59e0b;
 }
