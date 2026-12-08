@@ -5,7 +5,7 @@ import { TripService } from '../../../../services/trip';
 import { LucideAngularModule } from 'lucide-angular';
 import { AggregateCostBreakdown, Cost } from '../../../../components/ui2/cost/cost';
 import { CostBreakdown } from '../../../../models/cost';
-import { Route, UpdateRoute } from '../../../../models/route';
+import { Route, UpdateRoute, TourCostBasis } from '../../../../models/route';
 import { RouteBookings } from './route-bookings/route-bookings'
 import { ROUTE_COLORS, ROUTE_ICONS } from '../../../../components/map-handler/config/map-styles.config';
 
@@ -21,7 +21,6 @@ export class Bookings {
   route = input.required<Route>();
 
   updateRoute(route: Route, patch: UpdateRoute) {
-    if ('estimated_cost' in patch && patch.estimated_cost === null) patch.estimated_cost = 0;
     this.tripService.updateRoute(route.id, patch).subscribe();
   }
 
@@ -59,8 +58,7 @@ export class Bookings {
     // TODO...
     return {
       regular: 1,
-      'daily-tour': 1,
-      'total-tour': 1,
+      tour: 1
     };
   });
 
@@ -68,10 +66,14 @@ export class Bookings {
     // TODO...
     return {
       regular: [],
-      'daily-tour': [],
-      'total-tour': []
+      tour: []
     };
   });
+
+  setBasis(basis: TourCostBasis) {
+    if (basis === this.route().estimated_cost_tour_basis()) return;
+    this.updateRoute(this.route(), { estimated_cost_tour_basis: basis });
+  }
 
   // ── Aggregates from traverses ────────────────────────────────
   // TODO

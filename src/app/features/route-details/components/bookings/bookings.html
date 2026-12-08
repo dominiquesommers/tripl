@@ -4,7 +4,7 @@
     <h3 class="section-title">Costs</h3>
     <div class="scroll-container">
       <div class="ledger-rows">
-        <div class="ledger-row">
+        <div class="ledger-row" [class.missing]="route().regularCostMissing()">
           <lucide-icon [name]="routeIcon()" [size]="18" class="category-icon" [style.color]="routeColor()"></lucide-icon>
           <span class="category-label">Regular</span>
           <app-cost
@@ -18,88 +18,35 @@
             (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
           </app-cost>
         </div>
-        <div class="ledger-row">
+
+        <div class="ledger-row" [class.missing]="route().tourCostMissing()">
           <lucide-icon [name]="routeIcon()" [size]="18" class="category-icon" [style.color]="routeColor()"></lucide-icon>
-          <span class="category-label">Daily tour</span>
+          <div class="label-group">
+            <span class="category-label">Tour</span>
+            <span class="category-label basis-toggle" role="group" aria-label="Tour cost basis">
+              <button type="button"
+                      [class.active]="route().estimated_cost_tour_basis() === 'daily'"
+                      (click)="setBasis('daily')">per day</button>
+              <span class="basis-sep">/</span>
+              <button type="button"
+                      [class.active]="route().estimated_cost_tour_basis() === 'total'"
+                      (click)="setBasis('total')">total</button>
+            </span>
+          </div>
           <app-cost
-            [estimatedCost]="route().estimated_cost() ?? 0"
+            [estimatedCost]="route().estimated_cost_tour() ?? 0"
             [actualCost]="actualCost()"
             [actualReadonly]="true"
             [aggregate]="true"
-            [actualRatio]="actualRatioMap()['daily-tour']"
-            [breakdown]="breakdownMap()['daily-tour']"
+            [actualRatio]="actualRatioMap()['tour']"
+            [breakdown]="breakdownMap()['tour']"
             [decimalPlaces]="0"
-            (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
-          </app-cost>
-        </div>
-        <div class="ledger-row">
-          <lucide-icon [name]="routeIcon()" [size]="18" class="category-icon" [style.color]="routeColor()"></lucide-icon>
-          <span class="category-label">Total tour</span>
-          <app-cost
-            [estimatedCost]="route().estimated_cost() ?? 0"
-            [actualCost]="actualCost()"
-            [actualReadonly]="true"
-            [aggregate]="true"
-            [actualRatio]="actualRatioMap()['total-tour']"
-            [breakdown]="breakdownMap()['total-tour']"
-            [decimalPlaces]="0"
-            (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
+            (saveEstimated)="updateRoute(route(), {estimated_cost_tour: $event})">
           </app-cost>
         </div>
       </div>
     </div>
   </section>
-
-  <!-- <section class="cost-section">
-    <h3 class="section-title">Costs</h3>
-    <div class="costs-grid daily-grid">
-      <div class="cost-item">
-        <span class="cost-label">Regular</span>
-        <app-cost-badge
-          [estimatedCost]="route().estimated_cost() ?? 0"
-          [actualCost]="actualCost()"
-          [isPaid]="false"
-          [actualReadonly]="true"
-          [hasExpenses]="actualCost() !== null"
-          [iconName]="routeIcon()"
-          [iconColor]="routeColor()"
-          [step]="step()"
-          [min]="0"
-          (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
-        </app-cost-badge>
-      </div>
-      <div class="cost-item">
-        <span class="cost-label">Daily tour</span>
-        <app-cost-badge
-          [estimatedCost]="route().estimated_cost() ?? 0"
-          [actualCost]="actualCost()"
-          [isPaid]="false"
-          [actualReadonly]="true"
-          [hasExpenses]="actualCost() !== null"
-          [iconName]="routeIcon()"
-          [iconColor]="routeColor()"
-          [step]="step()"
-          [min]="0"
-          (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
-        </app-cost-badge>
-      </div>
-      <div class="cost-item">
-        <span class="cost-label">Total tour</span>
-        <app-cost-badge
-          [estimatedCost]="route().estimated_cost() ?? 0"
-          [actualCost]="actualCost()"
-          [isPaid]="false"
-          [actualReadonly]="true"
-          [hasExpenses]="actualCost() !== null"
-          [iconName]="routeIcon()"
-          [iconColor]="routeColor()"
-          [step]="step()"
-          [min]="0"
-          (saveEstimated)="updateRoute(route(), {estimated_cost: $event})">
-        </app-cost-badge>
-      </div>
-    </div>
-  </section> -->
 
   <app-route-bookings [route]="route()"></app-route-bookings>
 </div>

@@ -9,6 +9,7 @@ import {LngLatLike} from 'mapbox-gl';
 import { LAND_MODES } from '../components/map-handler/config/map-styles.config';
 
 export type RouteType = 'flying' | 'driving' | 'bus' | 'train' | 'boat' | 'walking' | 'twowheeler' | 'taxi' | 'other' | undefined;
+export type TourCostBasis = 'daily' | 'total';
 
 export interface IRoute {
   id: string;
@@ -18,6 +19,8 @@ export interface IRoute {
   distance: number;
   duration: number;
   estimated_cost?: number | null;
+  estimated_cost_tour?: number | null;
+  estimated_cost_tour_basis?: TourCostBasis;
   nights: number;
   route: string;
   actual_cost?: number | null;
@@ -29,7 +32,8 @@ export interface IRoute {
 
 
 export type NewRoute = Omit<IRoute, 'id' | 'in_plans'>;
-export type UpdateRoute = Partial<Pick<IRoute, 'type' | 'distance' | 'duration' | 'estimated_cost' | 'nights' | 'route' | 'actual_cost' | 'paid'>>;
+export type UpdateRoute = Partial<Pick<IRoute, 'type' | 'distance' | 'duration' | 'estimated_cost'
+  | 'estimated_cost_tour' | 'estimated_cost_tour_basis' | 'nights' | 'route' | 'actual_cost' | 'paid'>>;
 
 
 export class Route {
@@ -41,6 +45,8 @@ export class Route {
   distance = signal<number>(0);
   duration = signal<number>(0);
   estimated_cost = signal<number | null>(null);
+  estimated_cost_tour = signal<number | null>(null);
+  estimated_cost_tour_basis = signal<TourCostBasis>('daily');
   nights = signal<number>(0);
   route = signal<string>('');
   actual_cost = signal<number | null>(null);
@@ -131,6 +137,26 @@ export class Route {
     return this.inItinerary() ? 'segment' : null;
   });
 
+  /** Traverses in the itinerary that start a tour on this route (priced from estimated_cost_tour). */
+  readonly tourStarts = computed(() =>
+    this.traverses().filter(t => t.inItinerary() && !!t.rent_until())
+  );
+
+  /** Traverses in the itinerary priced from estimated_cost, i.e. not covered by a rental of the same type. */
+  readonly pricedAsSegment = computed(() =>
+    this.traverses().filter(t =>
+      t.inItinerary() && !t.activeRentalSources().some(rs => rs.route.type() === this.type())
+    )
+  );
+
+  readonly regularCostMissing = computed(() =>
+    this.estimated_cost() == null && this.pricedAsSegment().length > 0
+  );
+
+  readonly tourCostMissing = computed(() =>
+    this.estimated_cost_tour() == null && this.tourStarts().length > 0
+  );
+
   readonly inItinerary = computed((): boolean => this.traverses().some(t => t.inItinerary()));
 
   readonly cost = computed<CostComparison>(() => {
@@ -181,6 +207,8 @@ export class Route {
     if ('distance' in data) this.distance.set(data.distance ?? 0);
     if ('duration' in data) this.duration.set(data.duration ?? 0);
     if ('estimated_cost' in data) this.estimated_cost.set(data.estimated_cost ?? null);
+    if ('estimated_cost_tour' in data) this.estimated_cost_tour.set(data.estimated_cost_tour ?? null);
+    if ('estimated_cost_tour_basis' in data) this.estimated_cost_tour_basis.set(data.estimated_cost_tour_basis ?? 'daily');
     if ('nights' in data) this.nights.set(data.nights ?? 0);
     if ('route' in data) this.route.set(data.route ?? '');
     if ('actual_cost' in data) this.actual_cost.set(data.actual_cost ?? null);
@@ -197,6 +225,8 @@ export class Route {
       distance: this.distance(),
       duration: this.duration(),
       estimated_cost: this.estimated_cost(),
+      estimated_cost_tour: this.estimated_cost_tour(),
+      estimated_cost_tour_basis: this.estimated_cost_tour_basis(),
       nights: this.nights(),
       route: this.route(),
       actual_cost: this.actual_cost(),

@@ -121,6 +121,13 @@ export class Traverse {
     return formatDate(date);
   });
 
+  readonly tourDays = computed((): number => {
+    const start = this.entryDate();
+    const end = this.rentUntilVisit()?.entryDate();
+    if (!start || !end) return 1;
+    return Math.max(daysBetween(start, end), 0) + 1;
+  });
+
   readonly cost_ = computed<CostComparison>(() => {
     if (!this.inItinerary()) return CostComparison.empty();
 
@@ -139,7 +146,10 @@ export class Traverse {
 
     // ── 1. Accumulate costs from ALL active rentals ──
     for (const rentalSource of activeRentals) {
-      const dailyRate = rentalSource.route.estimated_cost() ?? 0;
+      const tourRate = rentalSource.route.estimated_cost_tour() ?? 0;
+      const dailyRate = rentalSource.route.estimated_cost_tour_basis() === 'total'
+        ? tourRate / rentalSource.tourDays()
+        : tourRate;
       const coveredVisitNights = (rentalSource.id === this.id) ? 1 : (this.source.nights() || 0);
       const total = dailyRate * (coveredVisitNights + nights);
 

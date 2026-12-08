@@ -790,9 +790,10 @@ export class TripService {
     return JSON.stringify([[source.lng, source.lat], [target.lng, target.lat]]);
   }
 
-  addRoute(sourceId: string, targetId: string, type: RouteType, distance?: number, duration?: number, estimated_cost?: number): Observable<Route> {
+  addRoute(sourceId: string, targetId: string, type: RouteType, distance?: number, duration?: number,
+    estimated_cost?: number | null, estimated_cost_tour?: number | null, estimated_cost_tour_basis?: TourCostBasis): Observable<Route> {
     const currentTrip = this.trip();
-  if (!currentTrip) return throwError(() => new Error('Cannot add route: Trip missing.'));
+    if (!currentTrip) return throwError(() => new Error('Cannot add route: Trip missing.'));
     const source = currentTrip.places().get(sourceId);
     const target = currentTrip.places().get(targetId);
     if (!source || !target) return throwError(() => new Error('Cannot add route: Source or target place missing.'));
@@ -817,8 +818,12 @@ export class TripService {
           destination: targetId,
           trip_id: currentTrip.id,
           type,
-          distance, duration,
-          estimated_cost: estimated_cost ?? 0, nights: 0,
+          distance,
+          duration,
+          estimated_cost: estimated_cost ?? null,
+          estimated_cost_tour: estimated_cost_tour ?? null,
+          estimated_cost_tour_basis: estimated_cost_tour_basis ?? 'daily',
+          nights: 0,
           route, actual_cost: 0, paid: false
         };
 

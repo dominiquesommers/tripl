@@ -74,7 +74,7 @@ export class WarningsService {
 
       // Only warn if not fully paid
       const paid = Array.from(expenses.values())
-        .filter(e => e.place_booking_id === b.id)
+        .filter(e => e.place_booking_id === b.id || e.route_booking_id === b.id)
         .reduce((sum, e) => sum + e.amount(), 0);
       const price = b.final_price() ?? 0;
       if (price > 0 && paid >= price) continue;
@@ -265,6 +265,33 @@ export class WarningsService {
             title:    'Booking dates don\'t match itinerary',
             detail:   `${route.name()} — booking ${this.formatDateTime(b.departure_at()!)}–${this.formatDateTime(b.arrival_at()!)} vs itinerary ${this.formatDate(this.toISODate(firstEntry))}–${this.formatDate(this.toISODate(lastExit))}`,
             routeId: route.id
+          });
+        }
+      }
+    }
+
+    // ── 7. Route cost estimates missing ────────────────────
+    if (plan) {
+      for (const route of routes.values()) {
+        const label = `${route.name()} (${route.type() ?? 'route'})`;
+        if (route.regularCostMissing()) {
+          warnings.push({
+            id:       `route-cost-missing-${route.id}`,
+            severity: 'warn',
+            icon:     'banknote',
+            title:    'Route cost not estimated',
+            detail:   `${label} — no cost estimate yet`,
+            routeId:  route.id
+          });
+        }
+        if (route.tourCostMissing()) {
+          warnings.push({
+            id:       `route-tour-cost-missing-${route.id}`,
+            severity: 'warn',
+            icon:     'banknote',
+            title:    'Tour cost not estimated',
+            detail:   `${label} — used as a tour, but no tour cost set`,
+            routeId:  route.id
           });
         }
       }

@@ -77,7 +77,10 @@ export class RoutePopup {
 
   addReverseRoute() {
     const route = this.route();
-    this.tripService.addRoute(route.targetId, route.sourceId, route.type(), route.distance(), route.duration(), route.estimated_cost() ?? undefined).subscribe({
+    this.tripService.addRoute(
+      route.targetId, route.sourceId, route.type(), route.distance(), route.duration(), route.estimated_cost(),
+      route.estimated_cost_tour(), route.estimated_cost_tour_basis()
+    ).subscribe({
       next: (route) => {
         if (route) this.uiService.selectRoute(route.id);
       },
