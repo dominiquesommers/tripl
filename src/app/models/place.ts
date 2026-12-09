@@ -3,7 +3,9 @@ import { Season } from './season';
 import { TripService } from '../services/trip';
 import { signal, computed } from '@angular/core';
 import {LngLatLike} from 'mapbox-gl';
-import {CostBreakdown, CostComparison} from './cost';
+import {CATEGORY_META, CostBreakdown, CostComparison} from './cost';
+import type {Activity} from './activity';
+import type {PlaceNote} from './place-note';
 
 
 export interface IPlace {
@@ -55,23 +57,56 @@ export class Place {
 
   readonly oneTimeCost = computed<CostComparison>(() => {
     if (!this.inItinerary()) return CostComparison.empty();
-    const budgetedActivities = this.activities().filter(a => a.status() !== 'excluded');
-    const budgetedNotes = this.notes().filter(a => a.status() !== 'excluded');
-    const est = new CostBreakdown(
-      0, 0, 0,
-      budgetedActivities.reduce((sum, a) => sum + (a.estimated_cost() ?? 0), 0),
-      budgetedNotes.reduce((sum, a) => sum + (a.estimated_cost() ?? 0), 0)
-    );
+    const activities = this.activities();
+    const notes = this.notes();
+    const budgetedActivities = activities.filter(a => a.status() !== 'excluded');
+    const budgetedNotes = notes.filter(a => a.status() !== 'excluded');
+
+    const est = new CostBreakdown(0, 0, 0,
+      budgetedActivities.reduce((s, a) => s + (a.estimated_cost() ?? 0), 0),
+      budgetedNotes.reduce((s, a) => s + (a.estimated_cost() ?? 0), 0));
+
     const act = new CostBreakdown(
       0, 0, 0,
-      budgetedActivities.reduce((sum, a) => sum + (a.actual_cost() ?? 0), 0),
-      budgetedNotes.reduce((sum, a) => sum + (a.actual_cost() ?? 0), 0)
+      budgetedActivities.reduce((sum, activity) => sum + (activity.actual_cost() ?? 0), 0),
+      budgetedNotes.reduce((sum, note) => sum + (note.actual_cost() ?? 0), 0)
     );
-    const impEst = new CostBreakdown(
-      0, 0, 0,
-      budgetedActivities.reduce((sum, a) => sum + a.projectedCost(), 0),
-      budgetedNotes.reduce((sum, a) => sum + a.projectedCost(), 0),
-    );
+    let impEst = CostBreakdown.empty();
+
+    const addStatusGroups = (items: (Activity | PlaceNote)[], category: 'activities' | 'miscellaneous') => {
+      const groups = [
+        { status: 'planned', kind: 'planned' as const, label: 'Still planned' },
+        { status: 'planned', kind: 'done' as const, label: 'Done', done: true },
+        { status: 'skipped', kind: 'skipped' as const, label: 'Skipped' },
+        { status: 'excluded', kind: 'excluded' as const, label: 'Excluded' },
+      ];
+
+      for (const group of groups) {
+        const matching = items.filter(item => group.done
+          ? item.isDone()
+          : item.status() === group.status && (group.status !== 'planned' || !item.isDone()));
+        if (!matching.length) continue;
+
+        const actualValue = matching.reduce((sum, item) => sum + item.projectedCost(), 0);
+        const estimatedValue = matching.reduce((sum, item) => sum + (item.estimated_cost() ?? 0), 0);
+        const skippedWithoutCost = group.status === 'skipped' && actualValue === 0;
+        const displayOnly = group.status === 'excluded' || skippedWithoutCost;
+        const value = skippedWithoutCost ? estimatedValue
+          : group.status === 'excluded' ? estimatedValue
+          : actualValue;
+        impEst = impEst.add(CostBreakdown.fromContribution({
+          category, kind: group.kind, group: group.status, label: group.label,
+          quantity: matching.length, unit: 'item', ...CATEGORY_META[category], value,
+          source: group.kind === 'done' || (group.status === 'skipped' && !skippedWithoutCost)
+            ? 'actual' : 'estimated',
+          counted: !displayOnly
+        }));
+      }
+    };
+
+    addStatusGroups(activities, 'activities');
+    addStatusGroups(notes, 'miscellaneous');
+
     return new CostComparison(est, act, impEst);
   });
 
