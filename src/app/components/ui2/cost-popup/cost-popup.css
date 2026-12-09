@@ -210,6 +210,10 @@
   gap: 4px;
 }
 
+.ledger-rows.without-icons {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .ledger-row {
   position: relative;
   display: contents;
@@ -260,6 +264,26 @@
 .breakdown-label {
   color: #efeff4;
   font-size: 12px;
+}
+
+.ledger-row.muted .breakdown-label,
+.ledger-row.muted app-editable-badge,
+.ledger-row.muted .breakdown-icon {
+  opacity: 0.45;
+}
+
+.ledger-row.breakdown-total {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin-top: 3px;
+  padding-top: 5px;
+  font-weight: 600;
+}
+
+.ledger-row.breakdown-total.with-icons {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .delete-item { opacity: 0; padding: 2px; }

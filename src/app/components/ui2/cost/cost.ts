@@ -1,14 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { CostBadge } from '../cost-badge/cost-badge';
 import { Expense, NewExpense, UpdateExpense } from '../../../models/expense';
-
-
-export interface AggregateCostBreakdown {
-  icon?: string;
-  iconColor?: string;
-  label: string;
-  value: number;
-}
+import { AggregateCostBreakdown } from '../../../models/cost';
 
 
 @Component({
@@ -27,6 +20,7 @@ export class Cost {
   actualCost     = input<number | null>(null);
   expenses       = input<Expense[] | null>(null);
   breakdown      = input<AggregateCostBreakdown[] | null>(null);
+  breakdownTotalLabel = input<string | null>(null);
   decimalPlaces  = input<number>(0);
   step           = input<number>(1);
   min            = input<number>(0);

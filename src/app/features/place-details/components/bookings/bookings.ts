@@ -4,8 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { TripService } from '../../../../services/trip';
 import { LucideAngularModule } from 'lucide-angular';
 import { Place } from '../../../../models/place';
-import { AggregateCostBreakdown, Cost } from '../../../../components/ui2/cost/cost';
-import { CostBreakdown } from '../../../../models/cost';
+import { Cost } from '../../../../components/ui2/cost/cost';
+import { CostBreakdown, AggregateCostBreakdown } from '../../../../models/cost';
 import { Expenses } from './expenses/expenses'
 import { PlaceBookings } from './place-bookings/place-bookings'
 
@@ -84,6 +84,11 @@ export class Bookings {
     this.place().visits().filter(v => v.inItinerary()).reduce((sum, v) => sum + v.nights(), 0) || 1
   );
 
+  dailyBreakdownTotalLabel = computed(() => {
+    const nights = this.totalNights();
+    return `Total (${nights} ${nights === 1 ? 'night' : 'nights'})`;
+  });
+
   // Sum of actual costs across all visits (each visit blends
   // real expenses for elapsed nights + estimates for remaining)
   visitsCostActual = computed(() =>
@@ -130,36 +135,34 @@ export class Bookings {
     notes: this.actualNotes()
   }));
 
-  actualRatioMap = computed<Record<string, number | null>>(() => {
-    // TODO...
-    return {
-      accommodation: 1,
-      food: 1,
-      miscellaneous: 1,
-      activities: 1,
-      notes: 1
-    };
-    // const result: Record<string, number> = {};
-    // for (const cat of this.oneTimeCategories) {
-    //   const entries = /* your activities/notes filtered to this category */;
-    //   const total = entries.reduce((sum, e) => sum + (e.actual_cost() ?? e.estimated_cost() ?? 0), 0);
-    //   const settled = entries.reduce((sum, e) => sum + (e.actual_cost() ?? 0), 0);
-    //   result[cat.id] = total > 0 ? settled / total : 0;
-    // }
-    // return result;
-  });
+  visitsCostImpEst = computed(() =>
+    this.place().visits().reduce(
+      (total, v) => total.add(v.inItinerary() ? v.cost().improvedEstimate : CostBreakdown.empty()),
+      CostBreakdown.empty()
+    )
+  );
 
   breakdownMap = computed<Record<string, AggregateCostBreakdown[]>>(() => {
-    // TODO...
+    const daily = this.visitsCostImpEst();
+    const oneTime = this.place().oneTimeCost().improvedEstimate;
     return {
-      accommodation: [
-        {icon: this.getCategoryIcon('accommodation'), iconColor: this.getCategoryColor('accommodation'), label: 'Accommodation', value: 20},
-        {icon: this.getCategoryIcon('food'), iconColor: this.getCategoryColor('food'), label: 'Food', value: 3},
-      ],
-      food: [],
-      miscellaneous: [],
-      activities: [],
-      notes: []
+      accommodation: daily.breakdown('accommodation'),
+      food: daily.breakdown('food'),
+      miscellaneous: daily.breakdown('miscellaneous'),
+      activities: oneTime.breakdown('activities'),
+      notes: oneTime.breakdown('miscellaneous'),
+    };
+  });
+
+  actualRatioMap = computed<Record<string, number | null>>(() => {
+    const daily = this.visitsCostImpEst();
+    const oneTime = this.place().oneTimeCost().improvedEstimate;
+    return {
+      accommodation: daily.ratio('accommodation'),
+      food: daily.ratio('food'),
+      miscellaneous: daily.ratio('miscellaneous'),
+      activities: oneTime.ratio('activities'),
+      notes: oneTime.ratio('miscellaneous'),
     };
   });
 }

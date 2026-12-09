@@ -125,17 +125,34 @@
         <div class="header-actions"></div>
       </div>
       <div class="scroll-container">
-        <div class="ledger-rows">
+        <div class="ledger-rows" [class.without-icons]="!breakdownHasIcons()">
           @for (breakdown of breakdown()!; track breakdown.label) {
-            <div class="ledger-row">
-              @if (breakdown.icon) {
-                <lucide-icon [name]="breakdown.icon" [size]="16" [style.color]="breakdown.iconColor ?? 'white'" class="breakdown-icon"></lucide-icon>
-              } @else {
-                <div></div>
+            <div class="ledger-row" [class.muted]="breakdown.muted">
+              @if (breakdownHasIcons()) {
+                @if (breakdown.icon) {
+                  <lucide-icon [name]="breakdown.icon" [size]="16" [style.color]="breakdown.iconColor ?? 'white'" class="breakdown-icon"></lucide-icon>
+                } @else {
+                  <span></span>
+                }
               }
               <span class="breakdown-label">{{ breakdown.label }}</span>
               <app-editable-badge
                 [value]="breakdown.value"
+                [readonly]="true"
+                [flat]="true"
+                [decimalPlaces]="0"
+                prefix="€">
+              </app-editable-badge>
+            </div>
+          }
+          @if (breakdownTotalLabel()) {
+            <div class="ledger-row breakdown-total" [class.with-icons]="breakdownHasIcons()">
+              @if (breakdownHasIcons()) {
+                <span></span>
+              }
+              <span class="breakdown-label">{{ breakdownTotalLabel() }}</span>
+              <app-editable-badge
+                [value]="breakdownTotal()"
                 [readonly]="true"
                 [flat]="true"
                 [decimalPlaces]="0"

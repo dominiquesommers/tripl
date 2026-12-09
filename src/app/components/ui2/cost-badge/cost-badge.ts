@@ -3,7 +3,7 @@ import { OverlayModule, ConnectedPosition } from '@angular/cdk/overlay';
 import { LucideAngularModule } from 'lucide-angular';
 import { CostPopup } from '../cost-popup/cost-popup';
 import { Expense, NewExpense, UpdateExpense } from '../../../models/expense';
-import { AggregateCostBreakdown } from '../cost/cost';
+import { AggregateCostBreakdown } from '../../../models/cost';
 
 @Component({
   selector: 'app-cost-badge',
@@ -22,6 +22,7 @@ export class CostBadge {
   actualCost     = input<number | null>(null);
   expenses       = input<Expense[] | null>(null);
   breakdown      = input<AggregateCostBreakdown[] | null>(null);
+  breakdownTotalLabel = input<string | null>(null);
   decimalPlaces  = input<number>(0);
   step           = input<number>(1);
   min            = input<number>(0);

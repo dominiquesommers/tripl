@@ -16,6 +16,7 @@
               [aggregate]="true"
               [actualRatio]="actualRatioMap()[cat.id]"
               [breakdown]="breakdownMap()[cat.id]"
+              [breakdownTotalLabel]="dailyBreakdownTotalLabel()"
               [decimalPlaces]="0"
               (saveEstimated)="updateEstimatedCost(cat.id, $event)">
             </app-cost>

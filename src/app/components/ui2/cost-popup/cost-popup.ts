@@ -6,7 +6,7 @@ import { NotificationService } from '../../../services/notification';
 import { UiService } from '../../../services/ui';
 import { EditableBadge } from '../editable-badge/editable-badge';
 import { RichTextarea } from '../../ui/rich-textarea/rich-textarea';
-import { AggregateCostBreakdown } from '../cost/cost';
+import { AggregateCostBreakdown } from '../../../models/cost';
 
 
 @Component({
@@ -26,6 +26,7 @@ export class CostPopup {
   actualCost     = input<number | null>(null);
   expenses       = input<Expense[] | null>(null);
   breakdown      = input<AggregateCostBreakdown[] | null>(null);
+  breakdownTotalLabel = input<string | null>(null);
   readonly       = input<boolean>(false);
   actualReadonly = input<boolean>(false);
   aggregate      = input<boolean>(false);
@@ -47,6 +48,11 @@ export class CostPopup {
   toggleActualCostMode = output<'manual' | 'derived'>();
 
   isDerived = computed(() => this.actualCostMode() === 'derived');
+
+  breakdownTotal = computed(() =>
+    (this.breakdown() ?? []).reduce((sum, row) => sum + (row.muted ? 0 : row.value), 0)
+  );
+  breakdownHasIcons = computed(() => this.breakdown()?.some(row => !!row.icon) ?? false);
 
   expensesOrdered = computed(() => {
     if (!this.expenses()) return [];
