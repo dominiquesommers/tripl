@@ -2,8 +2,8 @@ import {IPlace, Place} from './place';
 import {computed, signal, untracked} from '@angular/core';
 import {TripService} from '../services/trip';
 import {Traverse} from './traverse';
-import {CostBreakdown, CostComparison} from './cost';
-import { parseUTCDate, daysBetween, clampDate, formatDate } from '../utils/dates';
+import {CATEGORY_META, CostBreakdown, CostComparison} from './cost';
+import { parseUTCDate, daysBetween, formatDate } from '../utils/dates';
 import { todayUtc } from '../utils/today';
 
 
@@ -187,66 +187,131 @@ export class Visit {
     const n = this.nights() || 0;
     const p = this.place;
     const activeRentals = this.activeRentalSources();
-    const entry  = this.entryDate();
-    const exit   = this.exitDate();
-    // If there's an active rental that includes accommodation, we set the "base" accommodation cost to 0.
-    // If any active rental includes accommodation, we waive the base accommodation cost
-    const shouldChargeAcc = !activeRentals.some(rental => rental.includes_accommodation());
-    // const shouldChargeAcc = !(rental && rental.includes_accommodation());
-    // console.log(this.place.name(), shouldChargeAcc);
+    const entry = this.entryDate();
+    const exit  = this.exitDate();
+    const shouldChargeAcc = !activeRentals.some(r => r.includes_accommodation());
+
     const est = new CostBreakdown(
       shouldChargeAcc ? n * (p.accommodation_cost() ?? 0) : 0,
       0, n * (p.food_cost() ?? 0), 0, n * (p.miscellaneous_cost() ?? 0));
 
-    if (!entry || !exit) return new CostComparison(est, est.clone(), est.clone());
-    if (!this.tripService.trip()) return new CostComparison(est, est.clone(), est.clone());
-
-    // ── Accommodation ─────────────────────────────────────────────────────
-    let actualAccommodation: number;
-    let impEstAccommodation: number;
-    if (!shouldChargeAcc) {
-      actualAccommodation = 0;
-      impEstAccommodation = 0;
-    } else if (!this.overlappingBookings().length) {
-      actualAccommodation = 0;
-      impEstAccommodation = est.accommodation;
-    } else {
-      actualAccommodation = this.overlappingBookings().reduce((sum, b) => {
-        const bIn  = parseUTCDate(b.check_in()!);
-        const bOut = parseUTCDate(b.check_out()!);
-        const overlapNights = daysBetween(clampDate(bIn, entry, exit), clampDate(bOut, entry, exit));
-        const bookingNights = daysBetween(bIn, bOut);
-        if (!bookingNights) return sum;
-        const nightlyRate = (b.final_price()! * ((100 - b.food_pct()) / 100)) / bookingNights;
-        return sum + overlapNights * nightlyRate;
-      }, 0);
-      impEstAccommodation = actualAccommodation;
+    if (!entry || !exit || !this.tripService.trip()) {
+      return new CostComparison(est, est.clone(), est.clone());
     }
 
-    // ── Food ──────────────────────────────────────────────────────────────
-    const foodFromExpenses = this.foodExpenses().reduce((sum, e) => sum + e.amount(), 0);
-    const foodFromBookings = this.overlappingBookings()
-      .filter(b => b.food_pct() > 0)
-      .reduce((sum, b) => {
-        const bIn  = parseUTCDate(b.check_in()!);
-        const bOut = parseUTCDate(b.check_out()!);
-        const overlapNights = daysBetween(clampDate(bIn, entry, exit), clampDate(bOut, entry, exit));
-        const bookingNights = daysBetween(bIn, bOut);
-        if (!bookingNights) return sum;
-        return sum + overlapNights * (b.final_price()! * (b.food_pct() / 100)) / bookingNights;
-      }, 0);
-    const elapsed   = this.nightsElapsed();
-    const remaining = n - elapsed;
-    const dailyFoodEst = p.food_cost() ?? 0;
-    const actualFood = foodFromExpenses + foodFromBookings;
-    const impEstFood = actualFood + remaining * dailyFoodEst;
-    const actualMisc = this.miscExpenses()
-      .reduce((sum, e) => sum + e.amount(), 0);
-    const impEstMisc = actualMisc + + remaining * (p.miscellaneous_cost() ?? 0);
+    // ── Accommodation ──────────────────────────────────────────
+    let accAct = CostBreakdown.empty();
+    let accImpEst = CostBreakdown.empty();
+    if (shouldChargeAcc) {
+      const bookings = this.overlappingBookings().map(booking => {
+        const checkIn = parseUTCDate(booking.check_in()!);
+        const checkOut = parseUTCDate(booking.check_out()!);
+        return { booking, checkIn, checkOut, nights: daysBetween(checkIn, checkOut) };
+      });
+      let estimatedNights = 0;
+      for (let i = 0; i < n; i++) {
+        const night = new Date(entry.getTime() + i * DAY_MS);
+        const coverage = bookings.find(({ checkIn, checkOut }) => night >= checkIn && night < checkOut);
+        if (!coverage || coverage.nights <= 0) {
+          estimatedNights++;
+          continue;
+        }
+        const { booking, nights } = coverage;
+        const amount = (booking.final_price() ?? 0) * (1 - booking.food_pct() / 100) / nights;
+        const contribution = CostBreakdown.fromContribution({
+          category: 'accommodation', kind: 'booked', group: `booking:${booking.id}`,
+          label: booking.details()?.trim() || 'Booking', quantity: 1, unit: 'night',
+          ...CATEGORY_META.accommodation, value: amount, source: 'actual'
+        });
+        accAct = accAct.add(contribution);
+        accImpEst = accImpEst.add(contribution);
+      }
+      if (estimatedNights > 0) {
+        accImpEst = accImpEst.add(CostBreakdown.fromContribution({
+          category: 'accommodation', kind: 'remaining', group: 'remaining', label: 'Estimate',
+          quantity: estimatedNights, unit: 'night', ...CATEGORY_META.accommodation,
+          value: estimatedNights * (p.accommodation_cost() ?? 0), source: 'estimated'
+        }));
+      }
+    }
 
-    const act = new CostBreakdown(actualAccommodation, 0, actualFood, 0, actualMisc);
-    const impEst = new CostBreakdown(impEstAccommodation, 0, impEstFood, 0, impEstMisc);
-    return new CostComparison(est, act, impEst);
+    // ── Food ────────────────────────────────────────────────────
+    let foodAct = CostBreakdown.empty();
+    let foodImpEst = CostBreakdown.empty();
+    const bookingNights = this.overlappingBookings().map(booking => {
+      const checkIn = parseUTCDate(booking.check_in()!);
+      const checkOut = parseUTCDate(booking.check_out()!);
+      return { booking, checkIn, checkOut, nights: daysBetween(checkIn, checkOut) };
+    });
+    const remainingNightValues: number[] = [];
+    const boardLabels: Record<string, string> = {
+      breakfast: 'Breakfast', 'half-board': 'Half board', 'full-board': 'Full board'
+    };
+    for (let i = 0; i < n; i++) {
+      const night = new Date(entry.getTime() + i * DAY_MS);
+      const coverage = bookingNights.find(({ booking, checkIn, checkOut, nights }) =>
+        booking.food_pct() > 0 && nights > 0 && night >= checkIn && night < checkOut
+      );
+      const boardValue = coverage
+        ? (coverage.booking.final_price() ?? 0) * coverage.booking.food_pct() / 100 / coverage.nights
+        : 0;
+      if (coverage) {
+        const inclusion = coverage.booking.foodInclusion();
+        const contribution = CostBreakdown.fromContribution({
+          category: 'food', kind: 'booked', group: `board:${inclusion}`,
+          label: boardLabels[inclusion] ?? 'Board', quantity: 1, unit: 'night',
+          ...CATEGORY_META.food, value: boardValue, source: 'actual'
+        });
+        foodAct = foodAct.add(contribution);
+        foodImpEst = foodImpEst.add(contribution);
+      }
+      if (i >= this.nightsElapsed()) {
+        remainingNightValues.push(Math.max(0, (p.food_cost() ?? 0) - boardValue));
+      }
+    }
+    const foodExpenses = this.foodExpenses();
+    const foodSpent = foodExpenses.reduce((sum, expense) => sum + expense.amount(), 0);
+    if (foodExpenses.length > 0) {
+      const contribution = CostBreakdown.fromContribution({
+        category: 'food', kind: 'spent', group: 'expenses', label: 'Expenses',
+        ...CATEGORY_META.food, value: foodSpent, source: 'actual'
+      });
+      foodAct = foodAct.add(contribution);
+      foodImpEst = foodImpEst.add(contribution);
+    }
+    const foodRemaining = remainingNightValues.reduce((sum, value) => sum + value, 0);
+    if (remainingNightValues.length > 0 && foodRemaining > 0) {
+      foodImpEst = foodImpEst.add(CostBreakdown.fromContribution({
+        category: 'food', kind: 'remaining', group: 'remaining', label: 'Remaining budget',
+        quantity: remainingNightValues.length, unit: 'night', ...CATEGORY_META.food,
+        value: foodRemaining, source: 'estimated'
+      }));
+    }
+
+    // ── Miscellaneous ───────────────────────────────────────────
+    let miscAct = CostBreakdown.empty();
+    let miscImpEst = CostBreakdown.empty();
+    const miscExpenses = this.miscExpenses();
+    const miscSpent = miscExpenses.reduce((sum, expense) => sum + expense.amount(), 0);
+    if (miscExpenses.length > 0) {
+      const contribution = CostBreakdown.fromContribution({
+        category: 'miscellaneous', kind: 'spent', group: 'expenses', label: 'Expenses',
+        ...CATEGORY_META.miscellaneous, value: miscSpent, source: 'actual'
+      });
+      miscAct = miscAct.add(contribution);
+      miscImpEst = miscImpEst.add(contribution);
+    }
+    const remaining = Math.max(0, n - this.nightsElapsed());
+    const miscRemaining = remaining * (p.miscellaneous_cost() ?? 0);
+    if (remaining > 0 && miscRemaining > 0) {
+      miscImpEst = miscImpEst.add(CostBreakdown.fromContribution({
+        category: 'miscellaneous', kind: 'remaining', group: 'remaining', label: 'Remaining budget',
+        quantity: remaining, unit: 'night', ...CATEGORY_META.miscellaneous,
+        value: miscRemaining, source: 'estimated'
+      }));
+    }
+
+    return new CostComparison(est, accAct.add(foodAct).add(miscAct), accImpEst.add(foodImpEst).add(miscImpEst));
   });
 
   readonly foodExpenses = computed(() => {
