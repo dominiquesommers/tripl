@@ -9,7 +9,7 @@ export const CATEGORY_META: Record<keyof ICostBreakdown, { icon: string; iconCol
 export type CostSource = 'actual' | 'estimated';
 
 export type ContributionKind =
-  | 'booked' | 'spent' | 'remaining'
+  | 'booked' | 'tour' | 'spent' | 'remaining'
   | 'done' | 'planned' | 'skipped' | 'excluded';
 
 export interface AggregateCostBreakdown {
@@ -36,12 +36,13 @@ export interface CostContribution {
 
 const KIND_ORDER: Record<ContributionKind, number> = {
   booked: 0,
-  spent: 1,
-  remaining: 2,
-  done: 3,
-  planned: 4,
-  skipped: 5,
-  excluded: 6,
+  tour: 1,
+  spent: 2,
+  remaining: 3,
+  done: 4,
+  planned: 5,
+  skipped: 6,
+  excluded: 7,
 };
 
 function countedValue(contribution: CostContribution): number {
