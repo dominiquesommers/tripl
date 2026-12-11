@@ -20,6 +20,13 @@ export type UpdateVisit = Partial<Pick<IVisit, 'nights' | 'included'>>;
 
 const DAY_MS = 86_400_000;
 
+const STAY_LABELS: Record<string, string> = {
+  excluded: 'Booked, room only',
+  breakfast: 'Booked, breakfast included',
+  'half-board': 'Booked, half board included',
+  'full-board': 'Booked, full board included',
+};
+
 /** Status of a single night of a visit. */
 export type NightStatus = 'paid' | 'not-in-itinerary' | 'layover' | 'free' | 'pending' | 'unbooked';
 
@@ -219,8 +226,8 @@ export class Visit {
         const { booking, nights } = coverage;
         const amount = (booking.final_price() ?? 0) * (1 - booking.food_pct() / 100) / nights;
         const contribution = CostBreakdown.fromContribution({
-          category: 'accommodation', kind: 'booked', group: `booking:${booking.id}`,
-          label: booking.details()?.trim() || 'Booking', quantity: 1, unit: 'night',
+          category: 'accommodation', kind: 'booked', group: `stay:${booking.foodInclusion()}`,
+          label: STAY_LABELS[booking.foodInclusion()] ?? 'Booked', quantity: 1, unit: 'night',
           ...CATEGORY_META.accommodation, value: amount, source: 'actual'
         });
         accAct = accAct.add(contribution);
