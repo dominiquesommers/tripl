@@ -32,10 +32,11 @@
                       [class.active]="route().estimated_cost_tour_basis() === 'total'"
                       (click)="setBasis('total')">total</button>
             </span>
+            <span class="category-label tour-note">Some accommodation is shown under the places.</span>
           </div>
           <app-cost
             [estimatedCost]="route().estimated_cost_tour() ?? 0"
-            [actualCost]="actualCost()"
+            [actualCost]="tourActualCost()"
             [actualReadonly]="true"
             [aggregate]="true"
             [actualRatio]="actualRatioMap()['tour']"

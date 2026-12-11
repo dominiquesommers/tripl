@@ -42,6 +42,7 @@ const ROUTE_DISTRIBUTIONS: Record<string, CostDistribution> = {
 };
 
 const TOUR_ACCOMMODATION_SHARE = 0.5;
+const DAY_MS = 86_400_000;
 
 interface TourParts {
   total: number;

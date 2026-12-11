@@ -53,6 +53,12 @@
   transition: all 0.15s ease;
 }
 
+.tour-note {
+  font-size: 10px;
+  opacity: 0.55;
+  text-transform: none;
+}
+
 .ledger-row > app-cost-badge {
   flex: 0 0 auto;
   margin-left: auto;

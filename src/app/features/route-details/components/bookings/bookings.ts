@@ -3,8 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TripService } from '../../../../services/trip';
 import { LucideAngularModule } from 'lucide-angular';
-import { AggregateCostBreakdown, Cost } from '../../../../components/ui2/cost/cost';
-import { CostBreakdown } from '../../../../models/cost';
+import { Cost } from '../../../../components/ui2/cost/cost';
+import { CostBreakdown, AggregateCostBreakdown } from '../../../../models/cost';
 import { Route, UpdateRoute, TourCostBasis } from '../../../../models/route';
 import { RouteBookings } from './route-bookings/route-bookings'
 import { ROUTE_COLORS, ROUTE_ICONS } from '../../../../components/map-handler/config/map-styles.config';
@@ -33,6 +33,29 @@ export class Bookings {
     return sum.transport > 0 ? Math.round(sum.transport / traverses.length) : null;
   });
 
+  private tourSummaries = computed(() => this.route().tourStarts()
+    .map(tour => tour.tourSummary())
+    .filter((summary): summary is NonNullable<typeof summary> => summary !== null)
+  );
+
+  private tourTotals = computed(() => this.tourSummaries().reduce((totals, summary) => ({
+    days: totals.days + summary.days,
+    count: totals.count + 1,
+    actual: totals.actual + summary.act.total,
+    projected: totals.projected + summary.proj.total,
+    accommodation: totals.accommodation + summary.proj.accommodation,
+    transport: totals.transport + summary.proj.other,
+  }), { days: 0, count: 0, actual: 0, projected: 0, accommodation: 0, transport: 0 }));
+
+  tourActualCost = computed(() => {
+    const totals = this.tourTotals();
+    if (totals.count === 0 || totals.actual <= 0) return null;
+    const denominator = this.route().estimated_cost_tour_basis() === 'total'
+      ? totals.count
+      : totals.days;
+    return denominator > 0 ? totals.actual / denominator : null;
+  });
+
   routeIcon = computed(() => ROUTE_ICONS[this.route().type() as keyof typeof ROUTE_ICONS]);
 
   routeColor = computed(() => {
@@ -55,18 +78,21 @@ export class Bookings {
   });
 
   actualRatioMap = computed<Record<string, number | null>>(() => {
-    // TODO...
+    const tour = this.tourTotals();
     return {
       regular: 1,
-      tour: 1
+      tour: tour.projected > 0 ? tour.actual / tour.projected : null
     };
   });
 
   breakdownMap = computed<Record<string, AggregateCostBreakdown[]>>(() => {
-    // TODO...
+    const tour = this.tourTotals();
     return {
       regular: [],
-      tour: []
+      tour: [
+        { icon: 'hotel', iconColor: '#5dade2', label: 'Accommodation', value: tour.accommodation },
+        { icon: 'car', iconColor: '#3887be', label: 'Transport', value: tour.transport },
+      ].filter(row => row.value !== 0)
     };
   });
 
