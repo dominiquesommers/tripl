@@ -41,6 +41,23 @@ const ROUTE_DISTRIBUTIONS: Record<string, CostDistribution> = {
   default: { transport: 1.0, accommodation: 0, food: 0, activities: 0, miscellaneous: 0 }
 };
 
+const TOUR_ACCOMMODATION_SHARE = 0.5;
+
+interface TourParts {
+  total: number;
+  accommodation: number;
+  other: number;
+}
+
+interface TourSummary {
+  days: number;
+  nights: number;
+  includesAccommodation: boolean;
+  est: TourParts;
+  act: TourParts;
+  proj: TourParts;
+}
+
 export class Traverse {
   id: string;
   source_visit_id!: string;
@@ -128,6 +145,85 @@ export class Traverse {
     return Math.max(daysBetween(start, end), 0) + 1;
   });
 
+  readonly tourSummary = computed<TourSummary | null>(() => {
+    if (!this.rent_until() || !this.inItinerary() || this.rentUntilDangling()) return null;
+
+    const start = this.entryDate();
+    const end = this.rentUntilVisit()?.entryDate();
+    if (!start || !end) return null;
+
+    const days = this.tourDays();
+    const nights = Math.max(0, days - 1);
+    const route = this.route;
+    const tourRate = route.estimated_cost_tour() ?? 0;
+    const estimatedDailyRate = route.estimated_cost_tour_basis() === 'total'
+      ? tourRate / days
+      : tourRate;
+    const bookings = Array.from(this.tripService.trip()?.routeBookings().values() ?? [])
+      .filter(booking => booking.route_id === this.route_id &&
+        booking.final_price() != null && booking.departure_at() && booking.arrival_at())
+      .map(booking => {
+        const departureAt = parseUTCDateTime(booking.departure_at()!);
+        const arrivalAt = parseUTCDateTime(booking.arrival_at()!);
+        return {
+          departureDate: parseUTCDate(booking.departure_at()!),
+          arrivalDate: parseUTCDate(booking.arrival_at()!),
+          dailyRate: (booking.final_price() ?? 0) / (daysBetween(departureAt, arrivalAt) + 1),
+        };
+      });
+
+    let estimatedTotal = 0;
+    let actualTotal = 0;
+    let projectedTotal = 0;
+    for (let i = 0; i < days; i++) {
+      const tourDate = parseUTCDate(new Date(start.getTime() + i * DAY_MS).toISOString());
+      const coveringBookings = bookings.filter(booking =>
+        booking.departureDate <= tourDate && booking.arrivalDate >= tourDate
+      );
+      const actualDailyRate = coveringBookings.reduce((sum, booking) => sum + booking.dailyRate, 0);
+      estimatedTotal += estimatedDailyRate;
+      actualTotal += actualDailyRate;
+      projectedTotal += coveringBookings.length ? actualDailyRate : estimatedDailyRate;
+    }
+
+    const includesAccommodation = this.includes_accommodation();
+    const parts = (total: number): TourParts => {
+      const accommodation = includesAccommodation && nights > 0
+        ? total * TOUR_ACCOMMODATION_SHARE
+        : 0;
+      return { total, accommodation, other: total - accommodation };
+    };
+
+    return {
+      days,
+      nights,
+      includesAccommodation,
+      est: parts(estimatedTotal),
+      act: parts(actualTotal),
+      proj: parts(projectedTotal),
+    };
+  });
+
+  readonly accommodationPerNight = computed(() => {
+    const summary = this.tourSummary();
+    if (!summary || summary.nights === 0) return { est: 0, act: 0, proj: 0 };
+    return {
+      est: summary.est.accommodation / summary.nights,
+      act: summary.act.accommodation / summary.nights,
+      proj: summary.proj.accommodation / summary.nights,
+    };
+  });
+
+  readonly otherPerDay = computed(() => {
+    const summary = this.tourSummary();
+    if (!summary || summary.days === 0) return { est: 0, act: 0, proj: 0 };
+    return {
+      est: summary.est.other / summary.days,
+      act: summary.act.other / summary.days,
+      proj: summary.proj.other / summary.days,
+    };
+  });
+
   readonly cost_ = computed<CostComparison>(() => {
     if (!this.inItinerary()) return CostComparison.empty();
 
@@ -165,12 +261,12 @@ export class Traverse {
       const projTotal = rentalBookings.length > 0 ? actualTotal : total;
 
       if (rentalSource.includes_accommodation()) {
-        est.transport += total * 0.5;
-        est.accommodation += total * 0.5;
-        act.transport += actualTotal * 0.5;
-        act.accommodation += actualTotal * 0.5;
-        proj.transport += projTotal * 0.5;
-        proj.accommodation += projTotal * 0.5;
+        est.transport += total * (1 - TOUR_ACCOMMODATION_SHARE);
+        est.accommodation += total * TOUR_ACCOMMODATION_SHARE;
+        act.transport += actualTotal * (1 - TOUR_ACCOMMODATION_SHARE);
+        act.accommodation += actualTotal * TOUR_ACCOMMODATION_SHARE;
+        proj.transport += projTotal * (1 - TOUR_ACCOMMODATION_SHARE);
+        proj.accommodation += projTotal * TOUR_ACCOMMODATION_SHARE;
       } else {
         est.transport += total;
         act.transport += actualTotal;
