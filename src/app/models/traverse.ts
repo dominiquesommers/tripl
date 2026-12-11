@@ -242,6 +242,24 @@ export class Traverse {
 
     // ── 1. Accumulate costs from ALL active rentals ──
     for (const rentalSource of activeRentals) {
+      const summary = rentalSource.tourSummary();
+      if (summary) {
+        const daysT = (rentalSource.id === this.id ? 1 : Math.max(0, this.source.nights())) + nights;
+        const transportPerDay = rentalSource.otherPerDay();
+        const accommodationPerNight = rentalSource.accommodationPerNight();
+
+        est.transport += transportPerDay.est * daysT;
+        act.transport += transportPerDay.act * daysT;
+        proj.transport += transportPerDay.proj * daysT;
+
+        est.accommodation += accommodationPerNight.est * nights;
+        act.accommodation += accommodationPerNight.act * nights;
+        proj.accommodation += accommodationPerNight.proj * nights;
+        continue;
+      }
+
+      // Dangling rentals have no complete tour range; keep their legacy
+      // per-leg calculation so their costs remain finite and stable.
       const tourRate = rentalSource.route.estimated_cost_tour() ?? 0;
       const dailyRate = rentalSource.route.estimated_cost_tour_basis() === 'total'
         ? tourRate / rentalSource.tourDays()

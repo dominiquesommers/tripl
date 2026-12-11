@@ -193,10 +193,10 @@ export class Visit {
 
     const n = this.nights() || 0;
     const p = this.place;
-    const activeRentals = this.activeRentalSources();
+    const tourRentals = this.activeRentalSources().filter(r => r.includes_accommodation());
     const entry = this.entryDate();
     const exit  = this.exitDate();
-    const shouldChargeAcc = !activeRentals.some(r => r.includes_accommodation());
+    const shouldChargeAcc = tourRentals.length === 0;
 
     const est = new CostBreakdown(
       shouldChargeAcc ? n * (p.accommodation_cost() ?? 0) : 0,
@@ -209,6 +209,34 @@ export class Visit {
     // ── Accommodation ──────────────────────────────────────────
     let accAct = CostBreakdown.empty();
     let accImpEst = CostBreakdown.empty();
+    for (const rental of tourRentals) {
+      const summary = rental.tourSummary();
+      if (!summary) continue;
+
+      const perNight = rental.accommodationPerNight();
+      est.accommodation += perNight.est * n;
+
+      const bookedValue = perNight.act * n;
+      if (bookedValue !== 0) {
+        const booked = CostBreakdown.fromContribution({
+          category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
+          quantity: n, unit: 'night', ...CATEGORY_META.accommodation,
+          value: bookedValue, source: 'actual'
+        });
+        accAct = accAct.add(booked);
+        accImpEst = accImpEst.add(booked);
+      }
+
+      const unbookedValue = (perNight.proj - perNight.act) * n;
+      if (unbookedValue !== 0) {
+        accImpEst = accImpEst.add(CostBreakdown.fromContribution({
+          category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
+          quantity: 0, unit: 'night', ...CATEGORY_META.accommodation,
+          value: unbookedValue, source: 'estimated'
+        }));
+      }
+    }
+
     if (shouldChargeAcc) {
       const bookings = this.overlappingBookings().map(booking => {
         const checkIn = parseUTCDate(booking.check_in()!);
