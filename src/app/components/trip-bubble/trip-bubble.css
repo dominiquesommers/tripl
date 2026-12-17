@@ -122,42 +122,19 @@
   left: 50%;
   transform: translateX(-50%);
   width: 320px;
-  /*height: 200px;*/
   max-height: 1200px;
   z-index: 1000;
-
   background: rgba(30, 30, 35, 0.7);
   backdrop-filter: blur(30px) saturate(180%);
   -webkit-backdrop-filter: blur(30px) saturate(180%);
-
-  /* Matches .desktop-sidebar border & shadow */
   border: 0.5px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-
-  /* The Glass Effect from your Visit Card */
-  /*background: rgba(30, 30, 35, 0.85);*/
-  /*backdrop-filter: blur(20px) saturate(180%);*/
-  /*-webkit-backdrop-filter: blur(20px) saturate(180%);*/
   border-radius: 18px;
-  /*border: 0.5px solid rgba(255, 255, 255, 0.15);*/
   display: flex;
   flex-direction: column;
   overflow: hidden;
   animation: slideIn 0.2s ease-out;
 }
-
-/* Align inputs with your existing "destination" text style */
-/* .edit-input-transparent {
-  flex: 1;
-  background: transparent;
-  border: none;
-  color: white;
-  font-size: 0.85rem;
-  font-family: inherit;
-  outline: none;
-  padding: 0;
-  cursor: text;
-} */
 
 /* Ensure indicators and actions match the visit-card exactly */
 .active-indicator {
@@ -173,10 +150,6 @@
   display: flex;
   flex-direction: column;
   padding: 8px;
-  /*height: 100%;*/
-  /*background: rgba(30, 30, 35, 0.75);*/
-  /*backdrop-filter: blur(30px) saturate(180%);*/
-  /*-webkit-backdrop-filter: blur(30px) saturate(180%);*/
   border-radius: 18px;
   border: 0.5px solid rgba(255, 255, 255, 0.15);
 }
@@ -187,13 +160,11 @@
   justify-content: space-between;
   color: #ffffff;
   padding: 2px 8px;
-  /*border-bottom: 0.5px solid rgba(255, 255, 255, 0.1);*/
   margin-bottom: 8px;
-  /*height: 32px;*/
 }
 
 .header-side {
-  flex: 1; /* Each side takes equal space */
+  flex: 1;
   display: flex;
   align-items: center;
 }
