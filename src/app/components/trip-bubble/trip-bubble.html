@@ -23,6 +23,19 @@
           <span class="value">{{ tripService.plan()?.name() || 'Select Plan' }}</span>
         </div>
       }
+
+      @if (tripService.dataSource() === 'cache') {
+        <div class="pill-divider"></div>
+        <div class="pill-segment status"
+            [class.offline]="tripService.offline()"
+            role="status"
+            [attr.aria-label]="tripService.offline() ? 'Showing cached data, offline' : 'Showing cached data, syncing'"
+            [title]="tripService.offline() ? 'Cached · offline' : 'Cached · syncing…'">
+          <lucide-icon [name]="tripService.offline() ? 'cloud-off' : 'refresh-cw'"
+                      [size]="16"
+                      [class.spin]="!tripService.offline()"></lucide-icon>
+        </div>
+      }
     </div>
 
     @if (showTripMenu) {

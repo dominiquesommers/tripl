@@ -37,6 +37,7 @@
             [actualCost]="note.actual_cost()"
             [expenses]="note.expenses()"
             [decimalPlaces]="2"
+            [diffLayout]="'inline'"
             (saveEstimated)="updateNote(note, { estimated_cost: $event })"
             (saveActual)="updateNote(note, { actual_cost: $event })"
             (removeActual)="removeActual(note)"

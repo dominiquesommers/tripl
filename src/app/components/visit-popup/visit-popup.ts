@@ -6,6 +6,7 @@ import {TripService} from '../../services/trip';
 import {Traverse} from '../../models/traverse';
 import {CommonModule} from '@angular/common';
 import {Route} from '../../models/route';
+import {CATEGORY_META} from '../../models/cost';
 import {CdkTextareaAutosize} from '@angular/cdk/text-field';
 import {ROUTE_COLORS, ROUTE_ICONS} from '../map-handler/config/map-styles.config';
 import {UiService} from '../../services/ui';
@@ -23,6 +24,7 @@ import { NotificationService } from '../../services/notification';
   styleUrl: './visit-popup.css',
 })
 export class VisitPopup {
+  readonly categoryMeta = CATEGORY_META;
   readonly tripService = inject(TripService);
   readonly uiService = inject(UiService);
   readonly notificationService = inject(NotificationService);
@@ -151,7 +153,15 @@ export class VisitPopup {
   }
 
   toggleAccommodation(traverse: Traverse) {
-    this.tripService.updateTraverse(traverse.id, {includes_accommodation: !traverse.includes_accommodation()}).subscribe();
+    this.tripService.updateTraverse(traverse.id, {includes_accommodation: !traverse.includesAccommodation()}).subscribe();
+  }
+
+  toggleFood(traverse: Traverse) {
+    this.tripService.updateTraverse(traverse.id, {includes_food: !traverse.includesFood()}).subscribe();
+  }
+
+  toggleActivities(traverse: Traverse) {
+    this.tripService.updateTraverse(traverse.id, {includes_activities: !traverse.includesActivities()}).subscribe();
   }
 
   toggleOvernight(event: MouseEvent, traverse: Traverse) {

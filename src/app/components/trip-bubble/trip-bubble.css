@@ -1,7 +1,20 @@
 :host {
+  --user-bubble-width: 72px;   /* avatar width + its right margin + a little breathing room */
+
   margin-top: 12px;
   display: flex;
   justify-content: center;
+  box-sizing: border-box;
+  transition: padding var(--sidebar-dur) var(--sidebar-ease);
+}
+
+:host(.sidebar-open) {
+  padding-left: var(--sidebar-width);
+  padding-right: var(--user-bubble-width);
+}
+
+:host(.sidebar-open) .bubble-pill {
+  max-width: calc(100vw - var(--sidebar-width) - var(--user-bubble-width) - 24px);
 }
 
 .bubble-pill {
@@ -12,6 +25,7 @@
   cursor: default;
   position: relative;
   max-width: calc(100vw - 120px);
+  transition: max-width var(--sidebar-dur) var(--sidebar-ease);
   z-index: 1001;
 
   /* Matches .panel-container */
@@ -433,4 +447,36 @@
   color: rgba(255, 255, 255, 0.5);
   text-transform: uppercase;
   padding-right: 8px;
+}
+
+/* Cache / sync status segment */
+.pill-segment.status {
+  cursor: default;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.pill-segment.status:hover,
+.pill-segment.status:active {
+  background: transparent;
+  transform: none;
+}
+
+.pill-segment.status.offline {
+  color: #fbbf24; /* amber: needs attention */
+}
+
+.pill-segment.status lucide-icon {
+  display: flex; /* lets the transform apply to the icon */
+}
+
+.pill-segment.status lucide-icon.spin {
+  animation: spin 1.2s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill-segment.status lucide-icon.spin { animation: none; }
 }

@@ -8,9 +8,10 @@ export interface IRouteBooking {
   departure_at: string | null;
   arrival_at: string | null;
   final_price: number | null;
-  accommodation_pct: number;
-  food_pct: number;
-  activity_pct: number;
+  // Inclusion flags, not percentages: the stored magnitude is ignored; only > 0 means included.
+  accommodation_pct: number | null;
+  food_pct: number | null;
+  activity_pct: number | null;
   cancel_before: string | null;
   pay_by: string | null;
   details?: string | null;
@@ -31,9 +32,9 @@ export class RouteBooking {
   departure_at           = signal<string | null>(null);
   arrival_at             = signal<string | null>(null);
   final_price            = signal<number | null>(null);
-  accommodation_pct      = signal<number>(0);
-  food_pct               = signal<number>(0);
-  activity_pct           = signal<number>(0);
+  accommodation_pct      = signal<number | null>(null);
+  food_pct               = signal<number | null>(null);
+  activity_pct           = signal<number | null>(null);
   cancel_before          = signal<string | null>(null);
   pay_by                 = signal<string | null>(null);
   details                = signal<string | null>(null);
@@ -54,7 +55,7 @@ export class RouteBooking {
   );
 
   readonly foodInclusion = computed((): FoodInclusion => {
-    const pct = this.food_pct();
+    const pct = this.food_pct() ?? 0;
     if (pct <= 0)  return 'excluded';
     if (pct <= 15) return 'breakfast';
     if (pct <= 30) return 'half-board';
@@ -62,11 +63,11 @@ export class RouteBooking {
   });
 
   readonly accommodationInclusion = computed((): AccommodationInclusion =>
-    this.accommodation_pct() > 0 ? 'included' : 'excluded'
+    (this.accommodation_pct() ?? 0) > 0 ? 'included' : 'excluded'
   );
 
   readonly activityInclusion = computed((): ActivityInclusion =>
-    this.activity_pct() > 0 ? 'included' : 'excluded'
+    (this.activity_pct() ?? 0) > 0 ? 'included' : 'excluded'
   );
 
   constructor(
@@ -84,9 +85,9 @@ export class RouteBooking {
     if ('departure_at'           in data) this.departure_at.set(data.departure_at ?? null);
     if ('arrival_at'             in data) this.arrival_at.set(data.arrival_at ?? null);
     if ('final_price'            in data) this.final_price.set(data.final_price ?? null);
-    if ('accommodation_pct'      in data) this.accommodation_pct.set(data.accommodation_pct ?? 0);
-    if ('food_pct'               in data) this.food_pct.set(data.food_pct ?? 0);
-    if ('activity_pct'           in data) this.activity_pct.set(data.activity_pct ?? 0);
+    if ('accommodation_pct'      in data) this.accommodation_pct.set(data.accommodation_pct ?? null);
+    if ('food_pct'               in data) this.food_pct.set(data.food_pct ?? null);
+    if ('activity_pct'           in data) this.activity_pct.set(data.activity_pct ?? null);
     if ('cancel_before'          in data) this.cancel_before.set(data.cancel_before ?? null);
     if ('pay_by'                 in data) this.pay_by.set(data.pay_by ?? null);
     if ('details'                in data) { this.details.set(data.details ?? null); this.detailsFetched.set(true); }

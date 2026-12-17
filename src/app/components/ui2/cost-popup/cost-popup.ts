@@ -6,27 +6,36 @@ import { NotificationService } from '../../../services/notification';
 import { UiService } from '../../../services/ui';
 import { EditableBadge } from '../editable-badge/editable-badge';
 import { RichTextarea } from '../../ui/rich-textarea/rich-textarea';
-import { AggregateCostBreakdown } from '../../../models/cost';
+import { AggregateCostBreakdown, COST_DECIMALS } from '../../../models/cost';
+import { CostFigure } from '../cost-figure/cost-figure';
+import { CostColumnGroup } from '../cost/cost-column-group';
 
 
 @Component({
   selector: 'app-cost-popup',
   standalone: true,
-  imports: [LucideAngularModule, DatePicker, EditableBadge, RichTextarea],
+  imports: [LucideAngularModule, DatePicker, EditableBadge, RichTextarea, CostFigure],
+  providers: [{ provide: CostColumnGroup, useValue: null }],
   templateUrl: './cost-popup.html',
   styleUrl: './cost-popup.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CostPopup {
+  readonly costDecimals = COST_DECIMALS;
   private notificationService = inject(NotificationService);
   private uiService = inject(UiService);
 
   // ─── Inputs ───────────────────────────────────────────────
+  excludeEstimated = input<boolean>(false);
   estimatedCost  = input.required<number | null>();
   actualCost     = input<number | null>(null);
   expenses       = input<Expense[] | null>(null);
   breakdown      = input<AggregateCostBreakdown[] | null>(null);
   breakdownTotalLabel = input<string | null>(null);
+  budgetLabel = input('Budget');
+  budgetReadonly = input<boolean>(false);
+  budgetHint = input<string | null>(null);
+  diffLayout = input<'inline' | 'stacked' | 'columns'>('inline');
   readonly       = input<boolean>(false);
   actualReadonly = input<boolean>(false);
   aggregate      = input<boolean>(false);
@@ -36,6 +45,7 @@ export class CostPopup {
   // 'manual': actual is a directly-entered value, expenses are payments toward it
   // 'derived': actual is locked to always equal the sum of expenses
   actualCostMode = input<'manual' | 'derived'>('manual');
+  actualRatio = input<number | null>(null);
 
   // ─── Outputs ──────────────────────────────────────────────
   saveEstimated = output<number | null>();
@@ -49,9 +59,16 @@ export class CostPopup {
 
   isDerived = computed(() => this.actualCostMode() === 'derived');
 
-  breakdownTotal = computed(() =>
-    (this.breakdown() ?? []).reduce((sum, row) => sum + (row.muted ? 0 : row.value), 0)
-  );
+  displayBreakdown = computed(() => (this.breakdown() ?? []).map(row => ({
+    ...row,
+    value: this.roundMoney(row.value),
+    diff: row.diff === undefined ? undefined : this.roundMoney(row.diff),
+    budget: row.budget === undefined ? undefined : this.roundMoney(row.budget),
+  })));
+  breakdownTotal = computed(() => this.displayBreakdown().reduce((sum, row) => sum + (row.muted ? 0 : row.value), 0));
+  breakdownTotalDiff = computed(() => this.displayBreakdown().reduce((sum, row) => sum + (!row.muted ? row.diff ?? 0 : 0), 0));
+  hasBreakdownFooter = computed(() => this.aggregate() &&
+    (this.displayBreakdown().length >= 2 || this.breakdownTotalLabel() !== null));
   breakdownHasIcons = computed(() => this.breakdown()?.some(row => !!row.icon) ?? false);
 
   expensesOrdered = computed(() => {
@@ -72,7 +89,7 @@ export class CostPopup {
   remaining = computed(() => {
     const total = this.displayedTotal();
     if (total == null) return null;
-    return Math.round((total - this.paidAmount()) * 100) / 100;
+    return this.roundMoney(total - this.paidAmount());
   });
 
   showRemainingRow = computed(() => {
@@ -143,7 +160,7 @@ export class CostPopup {
 
   adjustActual(direction: number) {
     if (this.actualReadonly() || this.isDerived()) return;
-    const current = this.actualCost() ?? this.estimatedCost()!;
+    const current = this.actualCost() ?? this.estimatedCost() ?? 0;
     this.saveActual.emit(this.roundToStep(current + direction * this.step()));
   }
 
@@ -161,7 +178,7 @@ export class CostPopup {
     if (!this.uiService.isMobile() || this.actualReadonly() || this.isDerived()) return;
     this.dragActive = true;
     this.dragStartY = event.clientY;
-    this.dragStartValue = this.actualCost() ?? this.estimatedCost()!;
+    this.dragStartValue = this.actualCost() ?? this.estimatedCost() ?? 0;
     (event.target as HTMLElement).setPointerCapture(event.pointerId);
   }
 
@@ -227,7 +244,7 @@ export class CostPopup {
       this.createExpense(remaining);
     } else {
       // overspend: increase the actual cost down to what's been paid
-      this.saveActual.emit(Math.round(this.paidAmount() * 100) / 100);
+      this.saveActual.emit(this.roundMoney(this.paidAmount()));
     }
   }
 
@@ -278,9 +295,12 @@ export class CostPopup {
 
   // ─── Formatting / date helpers ──────────────────────────────
   private formatMoney(value: number): string {
-    const dp = Math.max(0, Math.floor(this.decimalPlaces()));
-    const formatted = dp === 0 ? String(Math.round(value)) : value.toFixed(dp);
-    return formatted.replace('.', ',');
+    return value.toFixed(COST_DECIMALS).replace('.', ',');
+  }
+
+  private roundMoney(value: number): number {
+    const factor = 10 ** COST_DECIMALS;
+    return Math.round(value * factor) / factor;
   }
 
   private parseMoney(raw: string): number {

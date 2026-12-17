@@ -37,6 +37,7 @@
             [actualCost]="act.actual_cost()"
             [expenses]="act.expenses()"
             [decimalPlaces]="2"
+            [diffLayout]="'inline'"
             (saveEstimated)="updateActivity(act, { estimated_cost: $event })"
             (saveActual)="updateActivity(act, { actual_cost: $event })"
             (removeActual)="removeActual(act)"

@@ -1,54 +1,65 @@
 @if (authService.canEdit()) {
   <div class="cost-container">
-    <!-- Daily costs -->
-    <section class="cost-section">
-      <h3 class="section-title">Daily Costs</h3>
-      <div class="scroll-container">
-        <div class="ledger-rows">
-          @for (cat of dailyCategories; track cat.id) {
-            <div class="ledger-row">
-              <lucide-icon [name]="cat.icon" [size]="18" class="category-icon" [style.color]="getCategoryColor(cat.id)"></lucide-icon>
-              <span class="category-label">{{ cat.label }}</span>
-              <app-cost
-                [estimatedCost]="estimatedCostMap()[cat.id]"
-                [actualCost]="actualCostMap()[cat.id]"
-                [actualReadonly]="true"
-                [aggregate]="true"
-                [actualRatio]="actualRatioMap()[cat.id]"
-                [breakdown]="breakdownMap()[cat.id]"
-                [decimalPlaces]="0"
-                (saveEstimated)="updateEstimatedCost(cat.id, $event)">
-              </app-cost>
-            </div>
-          }
-        </div>
-      </div>
-    </section>
+    <div costColumnGroup class="cost-groups">
 
-    <!-- One-time costs -->
-    <section class="cost-section">
-      <h3 class="section-title">One-time Costs</h3>
-      <div class="scroll-container">
-        <div class="ledger-rows">
-          @for (cat of oneTimeCategories; track cat.id) {
-            <div class="ledger-row">
-              <lucide-icon [name]="cat.icon" [size]="18" class="category-icon" [style.color]="getCategoryColor(cat.id)"></lucide-icon>
-              <span class="category-label">{{ cat.label }}</span>
-              <app-cost
-                [estimatedCost]="estimatedCostMap()[cat.id]"
-                [actualCost]="actualCostMap()[cat.id]"
-                [actualReadonly]="true"
-                [aggregate]="true"
-                [actualRatio]="actualRatioMap()[cat.id]"
-                [breakdown]="breakdownMap()[cat.id]"
-                [decimalPlaces]="0"
-                (saveEstimated)="updateEstimatedCost(cat.id, $event)">
-              </app-cost>
-            </div>
-          }
+      <!-- Daily costs -->
+      <section class="cost-section">
+        <h3 class="section-title">Daily Costs</h3>
+        <div class="scroll-container">
+          <div class="ledger-rows">
+            @for (cat of dailyCategories; track cat.id) {
+              <div class="ledger-row">
+                <lucide-icon [name]="cat.icon" [size]="18" class="category-icon" [style.color]="getCategoryColor(cat.id)"></lucide-icon>
+                <span class="category-label">{{ cat.label }}</span>
+                <app-cost
+                  [estimatedCost]="estimatedCostMap()[cat.id]"
+                  [actualCost]="actualCostMap()[cat.id]"
+                  [actualReadonly]="true"
+                  [aggregate]="true"
+                  [actualRatio]="actualRatioMap()[cat.id]"
+                  [breakdown]="breakdownMap()[cat.id]"
+                  [breakdownTotalLabel]="totalLabel(cat.id)"
+                  [budgetLabel]="'Default budget'"
+                  [diffLayout]="'columns'"
+                  [budgetHint]="'for new places'"
+                  [decimalPlaces]="0"
+                  (saveEstimated)="updateEstimatedCost(cat.id, $event)">
+                </app-cost>
+              </div>
+            }
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <!-- One-time costs -->
+      <section class="cost-section">
+        <h3 class="section-title">One-time Costs</h3>
+        <div class="scroll-container">
+          <div class="ledger-rows">
+            @for (cat of oneTimeCategories; track cat.id) {
+              <div class="ledger-row">
+                <lucide-icon [name]="cat.icon" [size]="18" class="category-icon" [style.color]="getCategoryColor(cat.id)"></lucide-icon>
+                <span class="category-label">{{ cat.label }}</span>
+                <app-cost
+                  [estimatedCost]="estimatedCostMap()[cat.id]"
+                  [actualCost]="actualCostMap()[cat.id]"
+                  [actualReadonly]="true"
+                  [aggregate]="true"
+                  [actualRatio]="actualRatioMap()[cat.id]"
+                  [breakdown]="breakdownMap()[cat.id]"
+                  [breakdownTotalLabel]="totalLabel(cat.id)"
+                  [budgetReadonly]="true"
+                  [budgetHint]="hint(cat.id)"
+                  [diffLayout]="'columns'"
+                  [decimalPlaces]="0"
+                  (saveEstimated)="updateEstimatedCost(cat.id, $event)">
+                </app-cost>
+              </div>
+            }
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 }
 
@@ -111,6 +122,7 @@
             [actualCost]="note.actual_cost()"
             [expenses]="note.expenses()"
             [decimalPlaces]="2"
+            [diffLayout]="'inline'"
             (saveEstimated)="updateNote(note, { estimated_cost: $event })"
             (saveActual)="updateNote(note, { actual_cost: $event })"
             (removeActual)="removeActual(note)"

@@ -3,27 +3,33 @@ import { OverlayModule, ConnectedPosition } from '@angular/cdk/overlay';
 import { LucideAngularModule } from 'lucide-angular';
 import { CostPopup } from '../cost-popup/cost-popup';
 import { Expense, NewExpense, UpdateExpense } from '../../../models/expense';
-import { AggregateCostBreakdown } from '../../../models/cost';
+import { AggregateCostBreakdown, COST_DECIMALS } from '../../../models/cost';
+import { CostFigure } from '../cost-figure/cost-figure';
 
 @Component({
   selector: 'app-cost-badge',
   standalone: true,
-  imports: [OverlayModule, LucideAngularModule, CostPopup],
+  imports: [OverlayModule, LucideAngularModule, CostPopup, CostFigure],
   templateUrl: './cost-badge.html',
   styleUrl: './cost-badge.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CostBadge {
+  readonly costDecimals = COST_DECIMALS;
   // ─── Inputs ───────────────────────────────────────────────
   readonly       = input<boolean>(false);
   actualReadonly = input<boolean>(false);
   aggregate      = input<boolean>(false);
+  excludeEstimated = input<boolean>(false);
   estimatedCost  = input<number | null>(0);
   actualCost     = input<number | null>(null);
   expenses       = input<Expense[] | null>(null);
   breakdown      = input<AggregateCostBreakdown[] | null>(null);
   breakdownTotalLabel = input<string | null>(null);
-  decimalPlaces  = input<number>(0);
+  budgetLabel = input('Budget');
+  budgetReadonly = input<boolean>(false);
+  budgetHint = input<string | null>(null);
+  decimalPlaces  = input<number>(COST_DECIMALS);
   step           = input<number>(1);
   min            = input<number>(0);
   actualCostMode = input<'manual' | 'derived'>('manual');
@@ -32,7 +38,7 @@ export class CostBadge {
   // diff could still move as more entries get an actual cost. Leave unset
   // for a single entry — it falls back to the plain has-actual-or-not case.
   actualRatio      = input<number | null>(null);
-  diffLayout       = input<'inline' | 'stacked'>('inline');
+  diffLayout       = input<'inline' | 'stacked' | 'columns'>('inline');
   compact          = input<boolean>(false);
   compactDecimals  = input<number>(1);
   compactThreshold = input<number>(1000);
@@ -73,44 +79,45 @@ export class CostBadge {
   isOverpaid = computed(() => {
     const total = this.actualCost();
     if (total == null) return false;
-    const paid = Math.round(this.paidAmount() * 100) / 100;
-    const rounded = Math.round(total * 100) / 100;
+    const factor = 10 ** COST_DECIMALS;
+    const paid = Math.round(this.paidAmount() * factor) / factor;
+    const rounded = Math.round(total * factor) / factor;
     return paid > rounded;
   });
 
   isUnderpaid = computed(() => {
     const total = this.actualCost();
     if (total == null) return false;
-    const paid = Math.round(this.paidAmount() * 100) / 100;
-    const rounded = Math.round(total * 100) / 100;
+    const factor = 10 ** COST_DECIMALS;
+    const paid = Math.round(this.paidAmount() * factor) / factor;
+    const rounded = Math.round(total * factor) / factor;
     return paid < rounded;
   });
 
   // anomaly: expenses were recorded but no actual cost has been set to match them against
   hasPayments = computed(() => this.paidAmount() > 0);
 
-  // 0 = fully provisional (dotted), 1 = fully settled (solid), in between = mixed.
-  underlineRatio = computed(() => this.actualRatio() ?? (this.hasActual() ? 1 : 0));
-
-  displayValue = computed(() => {
-    const value = this.hasActual() ? this.actualCost()! : this.estimatedCost();
-    return this.formatValue(value);
+  // 0 = nothing paid (dotted), 1 = fully paid (solid), in between = partially paid
+  paidRatio = computed(() => {
+    const total = this.actualCost();
+    if (total == null) return 0;
+    const paid = this.paidAmount();
+    if (paid === 0 && total <= 0) return 1;
+    return Math.min(1, Math.max(0, paid / total));
   });
+
+  // 0 = fully provisional (dotted), 1 = fully settled (solid), in between = mixed.
+  underlineRatio = computed(() => this.actualRatio() ?? this.paidRatio());
+
+  displayNumber = computed(() => this.hasActual() ? this.actualCost() : this.estimatedCost());
 
   diff = computed(() => {
-    if (!this.hasActual() || this.estimatedCost() === null) return null;
-    const raw = this.actualCost()! - this.estimatedCost()!;
-    return Math.round(raw * 100) / 100;
+    if (this.excludeEstimated() || !this.hasActual()) return null;
+    return (this.estimatedCost() ?? 0) - this.actualCost()!;
   });
 
-  isOver  = computed(() => (this.diff() ?? 0) > 0);
-  isUnder = computed(() => (this.diff() ?? 0) < 0);
-
-  diffDisplay = computed(() => {
-    const d = this.diff();
-    if (d === null) return '';
-    return this.formatValue(Math.abs(d));
-  });
+  isOver  = computed(() => (this.diff() ?? 0) < 0);
+  isUnder = computed(() => (this.diff() ?? 0) > 0);
 
   // settlement status — independent of the provisional/diff styling,
   // surfaced only as a small dot (error/overpaid), see cost-badge.html
@@ -122,28 +129,6 @@ export class CostBadge {
     if (actual === null && this.hasPayments()) return 'error';
     return 'default';
   });
-
-  private formatValue(value: number | null): string {
-    if (value === null) return '';
-    if (value === 0) return 'Free';
-
-    const absValue = Math.abs(value);
-
-    // Apply compact 'k' formatting when compact mode is active and threshold is met
-    if (this.compact() && absValue >= this.compactThreshold()) {
-      const thousandValue = value / 1000;
-      const formattedK = thousandValue.toFixed(this.compactDecimals());
-
-      // Trim trailing zeros after decimal (e.g., 72.0k -> 72k, 2.3k -> 2.3k)
-      const cleaned = formattedK.replace(/\.0+$/, '').replace('.', ',');
-      return `€ ${cleaned}k`;
-    }
-
-    const formatted = this.decimalPlaces() > 0
-      ? value.toFixed(this.decimalPlaces())
-      : Math.round(value).toString();
-    return '€ ' + formatted.replace('.', ',');
-  }
 
   // ─── Overlay handlers ─────────────────────────────────────
   toggle = () => {

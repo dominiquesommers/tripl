@@ -29,7 +29,7 @@ app-map {
   align-items: center; /* Center the bubble at the top */
   /*padding: 20px;*/
 }
-
+/* 
 .cache-status {
   position: absolute;
   top: 12px;
@@ -42,7 +42,7 @@ app-map {
   line-height: 1.2;
   backdrop-filter: blur(8px);
   pointer-events: none;
-}
+} */
 
 /* Re-enable clicks for the actual UI elements */
 app-trip-bubble, app-auth-widget {

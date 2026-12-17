@@ -10,9 +10,9 @@ import {CurrencyPipe} from '@angular/common';
 import {Country} from '../../../../models/country';
 import {LucideAngularModule} from 'lucide-angular';
 import {Place} from '../../../../models/place';
-import {CostComparison} from '../../../../models/cost';
+import {CostComparison, AggregateCostBreakdown} from '../../../../models/cost';
 import {COUNTRY_FLAGS} from '../../../../components/map-handler/config/countries.config';
-import {Cost, AggregateCostBreakdown} from '../../../../components/ui2/cost/cost';
+import {Cost} from '../../../../components/ui2/cost/cost';
 
 Chart.register(...registerables);
 

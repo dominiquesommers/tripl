@@ -102,10 +102,21 @@ app-overview-panel, app-place-panel, app-route-panel {
   height: calc(100svh - 30px);
   border-radius: 20px;
   border: 0.5px solid rgba(255, 255, 255, 0.15);
+
+  transition: transform var(--sidebar-dur) var(--sidebar-ease),
+              box-shadow var(--sidebar-dur) var(--sidebar-ease),
+              visibility 0s linear 0s;
 }
 
 .desktop-sidebar.closed {
-  transform: translateX(-445px);
+  /* transform: translateX(-445px); */
+  transform: translateX(calc(-1 * var(--sidebar-width)));
+  box-shadow: none;            /* otherwise the 30px shadow peeks in at the left edge */
+  visibility: hidden;          /* removes it from tab order / hit-testing once off-screen */
+  /* delay visibility until the slide-out has finished */
+  transition: transform var(--sidebar-dur) var(--sidebar-ease),
+              box-shadow var(--sidebar-dur) var(--sidebar-ease),
+              visibility 0s linear var(--sidebar-dur);
 }
 
 /* --- Mobile: iOS-style morphing sheet ---
@@ -169,9 +180,15 @@ app-overview-panel, app-place-panel, app-route-panel {
   background: rgba(30, 30, 35, 0.75);
   backdrop-filter: blur(30px) saturate(180%);
   -webkit-backdrop-filter: blur(30px) saturate(180%);
+  animation: fadeIn var(--sidebar-dur) var(--sidebar-ease);
 }
 
 .floating-open-btn:hover { background: rgba(30, 30, 35, 0.5); }
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
 
 .icon-box {
   width: 20px;

@@ -1,6 +1,6 @@
 import {computed, signal} from '@angular/core';
 import {TripService} from '../services/trip';
-import {CostBreakdown, CostComparison} from './cost';
+import {CostBreakdown, CostComparison, oneTimeContributions, assertCostComparisonBreakdowns} from './cost';
 import {COUNTRY_ABBREVIATIONS, COUNTRY_FLAGS} from '../components/map-handler/config/countries.config';
 
 export interface ICountry {
@@ -119,6 +119,23 @@ export class Country {
 
   readonly oneTimeCost = computed<CostComparison>(() => {
     if (!this.inItinerary()) return CostComparison.empty();
+    const counted = this.notes().filter(n => n.status() !== 'excluded');
+    const sum = (f: (n: (typeof counted)[number]) => number) => counted.reduce((s, n) => s + f(n), 0);
+    return new CostComparison(
+      new CostBreakdown(0, 0, 0, 0, sum(n => n.estimated_cost() ?? 0)),
+      new CostBreakdown(0, 0, 0, 0, sum(n => n.actual_cost() ?? 0)),
+      oneTimeContributions(this.notes(), 'miscellaneous', 'notes'),
+    );
+  });
+
+  /** Nights at places plus overnight intra-country legs. The daily denominator. */
+  readonly nights = computed(() => this.visits().reduce((sum, v) => {
+    const leg = v.nextTraverse();
+    return sum + v.nights() + (leg && !leg.route.isCrossCountry() && leg.is_overnight() ? 1 : 0);
+  }, 0));
+
+  readonly oneTimeCost_ = computed<CostComparison>(() => {
+    if (!this.inItinerary()) return CostComparison.empty();
     const budgetedNotes = this.notes().filter(a => a.status() !== 'excluded');
 
     const est = new CostBreakdown(
@@ -145,6 +162,7 @@ export class Country {
     this.routes().forEach(r => {
       total = total.add(r.cost());
     });
+    assertCostComparisonBreakdowns(total)
     return total;
   });
 

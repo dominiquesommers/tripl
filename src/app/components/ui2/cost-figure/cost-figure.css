@@ -1,0 +1,21 @@
+:host { display: inline-flex; flex: none; flex-direction: row; align-items: baseline; gap: 2px; user-select: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:host.stacked { flex-direction: column; align-items: flex-start; gap: 2px; }
+:host.columns { display: inline-grid; grid-template-columns: auto var(--cost-diff-col, 2.5rem); align-items: baseline; }
+.value-line { display: flex; flex: none; min-width: 0; }
+.value-wrap { display: inline-flex; flex: none; flex-direction: column; align-items: stretch; }
+.value { color: white; font-weight: 600; padding-bottom: 1px; font-size: var(--cost-badge-value-size, inherit); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.underline { display: flex; width: 100%; }
+.underline-solid { border-top: 1.5px solid rgba(255,255,255,.5); }
+.underline-dotted { border-top: 1.5px dotted rgba(255,255,255,.35); }
+.diff-line { display: inline-flex; flex: none; align-items: center; justify-content: flex-start; white-space: nowrap; font-variant-numeric: tabular-nums; }
+:host.stacked .diff-line { display: flex; width: 100%; justify-content: flex-start; font-size: .85em; }
+:host.stacked .diff-arrow { margin-left: -6px; margin-top: -2px; }
+:host.columns .value-line { justify-self: end; }
+.diff-cell { width: var(--cost-diff-col, 2.5rem); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: var(--cost-badge-diff-size, .75rem);}
+:host.columns .diff-line { display: inline-flex; width: 100%; justify-content: flex-end; }
+.diff-arrow.under, .diff-amount.under { color: #10b981; }
+.diff-arrow.over, .diff-amount.over { color: #ef4444; }
+.diff-amount { font-size: var(--cost-badge-diff-size, .75rem); font-weight: 500; line-height: 1; white-space: nowrap; margin-left: 1px; font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.diff-line  { align-items: baseline; }
+.diff-arrow { position: relative; top: 2px; margin-inline: -4px; }

@@ -58,13 +58,13 @@
                   }
                 </div>
                 <div class="inclusion-badges">
-                  @if (booking.accommodation_pct() > 0) {
+                  @if ((booking.accommodation_pct() ?? 0) > 0) {
                     <lucide-icon name="bed" [size]="13" class="badge-icon accommodation-icon"></lucide-icon>
                   }
-                  @if (booking.food_pct() > 0) {
+                  @if ((booking.food_pct() ?? 0) > 0) {
                     <lucide-icon name="utensils" [size]="13" class="badge-icon food-icon"></lucide-icon>
                   }
-                  @if (booking.activity_pct() > 0) {
+                  @if ((booking.activity_pct() ?? 0) > 0) {
                     <lucide-icon name="heart" [size]="13" class="badge-icon activity-icon"></lucide-icon>
                   }
                 </div>
@@ -72,6 +72,7 @@
 
               <!-- Final price badge + popup -->
               <app-cost
+                [excludeEstimated]="true"
                 [estimatedCost]="null"
                 [actualCost]="booking.final_price()"
                 [expenses]="bookingExpenses(booking)"
@@ -92,35 +93,37 @@
                 <div class="detail-row three-col">
 
                   <!-- Accommodation -->
-                  <div class="icon-strike-wrap"
-                      [class.struck]="booking.accommodation_pct() === 0"
-                      (click)="toggleInclusion(booking, 'accommodation_pct')"
-                      [title]="booking.accommodation_pct() > 0 ? 'Exclude accommodation' : 'Include accommodation'">
-                    <lucide-icon name="bed" [size]="15"
-                                class="detail-icon accommodation-icon"
-                                [class.active]="booking.accommodation_pct() > 0">
-                    </lucide-icon>
-                  </div>
+                  @if (showAccommodationToggle(booking)) {
+                    <div class="icon-strike-wrap"
+                        [class.struck]="(booking.accommodation_pct() ?? 0) === 0"
+                        (click)="toggleInclusion(booking, 'accommodation_pct')"
+                        [title]="(booking.accommodation_pct() ?? 0) > 0 ? 'Exclude accommodation' : 'Include accommodation'">
+                      <lucide-icon name="bed" [size]="15"
+                                  class="detail-icon accommodation-icon"
+                                  [class.active]="(booking.accommodation_pct() ?? 0) > 0">
+                      </lucide-icon>
+                    </div>
+                  }
 
                   <!-- Food -->
                   <div class="icon-strike-wrap"
-                      [class.struck]="booking.food_pct() === 0"
+                      [class.struck]="(booking.food_pct() ?? 0) === 0"
                       (click)="toggleInclusion(booking, 'food_pct')"
-                      [title]="booking.food_pct() > 0 ? 'Exclude food' : 'Include food'">
+                      [title]="(booking.food_pct() ?? 0) > 0 ? 'Exclude food' : 'Include food'">
                     <lucide-icon name="utensils" [size]="15"
                                 class="detail-icon food-icon"
-                                [class.active]="booking.food_pct() > 0">
+                                [class.active]="(booking.food_pct() ?? 0) > 0">
                     </lucide-icon>
                   </div>
 
                   <!-- Activity -->
                   <div class="icon-strike-wrap"
-                      [class.struck]="booking.activity_pct() === 0"
+                      [class.struck]="(booking.activity_pct() ?? 0) === 0"
                       (click)="toggleInclusion(booking, 'activity_pct')"
-                      [title]="booking.activity_pct() > 0 ? 'Exclude activities' : 'Include activities'">
+                      [title]="(booking.activity_pct() ?? 0) > 0 ? 'Exclude activities' : 'Include activities'">
                     <lucide-icon name="heart" [size]="15"
                                 class="detail-icon activity-icon"
-                                [class.active]="booking.activity_pct() > 0">
+                                [class.active]="(booking.activity_pct() ?? 0) > 0">
                     </lucide-icon>
                   </div>
 

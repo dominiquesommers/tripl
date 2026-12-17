@@ -2,7 +2,9 @@ import {computed, signal} from '@angular/core';
 import { Visit } from './visit';
 import { Route } from './route';
 import { TripService } from '../services/trip';
-import {CostBreakdown, CostComparison} from './cost';
+import {CostBreakdown, CostComparison, CostShares, estimateShares as estimateCostShares, sharesOf, splitContributions, 
+  scaleBreakdownByCategories, pairContributions, tourContributions, tourRow,
+  MODE_LABEL} from './cost';
 import { parseUTCDate, parseUTCDateTime, daysBetween, formatDate } from '../utils/dates';
 
 
@@ -14,7 +16,9 @@ export interface ITraverse {
   priority: number;
   is_overnight?: boolean;
   rent_until?: string | null
-  includes_accommodation?: boolean;
+  includes_accommodation?: boolean | null;
+  includes_food?: boolean | null;
+  includes_activities?: boolean | null;
   plan_id: string;
   cost?: number | null;
   booked_days?: number | null;
@@ -22,41 +26,35 @@ export interface ITraverse {
 
 
 export type NewTraverse = Omit<ITraverse, 'id'>;
-export type UpdateTraverse = Partial<Pick<ITraverse, 'priority' | 'rent_until' | 'includes_accommodation' | 'cost' | 'booked_days' | 'is_overnight'>>;
+export type UpdateTraverse = Partial<Pick<ITraverse, 'priority' | 'rent_until' | 'includes_accommodation' | 'includes_food' | 'includes_activities' | 'cost' | 'booked_days' | 'is_overnight'>>;
 
-// Define distribution types/weights (fractions adding up to 1.0)
-interface CostDistribution {
-  transport: number;
-  accommodation: number;
-  food: number;
-  activities: number;
-  miscellaneous: number;
-}
-
-const ROUTE_DISTRIBUTIONS: Record<string, CostDistribution> = {
-  boat: { transport: 0.25, accommodation: 0.25, food: 0.25, activities: 0.25, miscellaneous: 0 },
-  train: { transport: 0.4, accommodation: 0.4, food: 0.2, activities: 0, miscellaneous: 0 },
-  bus: { transport: 0.4, accommodation: 0.4, food: 0.2, activities: 0, miscellaneous: 0 },
-  flying: { transport: 0.4, accommodation: 0.4, food: 0.2, activities: 0, miscellaneous: 0 },
-  default: { transport: 1.0, accommodation: 0, food: 0, activities: 0, miscellaneous: 0 }
-};
-
-const TOUR_ACCOMMODATION_SHARE = 0.5;
 const DAY_MS = 86_400_000;
 
-interface TourParts {
-  total: number;
-  accommodation: number;
-  other: number;
+class TourParts extends CostBreakdown {
+  get other(): number { return this.transport + this.food + this.activities + this.miscellaneous; }
 }
 
 interface TourSummary {
   days: number;
   nights: number;
   includesAccommodation: boolean;
+  includesFood: boolean;
+  includesActivities: boolean;
   est: TourParts;
   act: TourParts;
   proj: TourParts;
+}
+
+interface RegularSummary {
+  est: number;      // full ticket price estimate for this leg
+  act: number;      // sum of priced bookings for this leg (0 if none)
+  proj: number;     // act if booked, otherwise est
+  booked: boolean;
+  estB: CostBreakdown;
+  actB: CostBreakdown;
+  projB: CostBreakdown;
+  days: number;
+  nights: number;
 }
 
 export class Traverse {
@@ -68,7 +66,12 @@ export class Traverse {
   priority = signal<number>(0);
   is_overnight = signal<boolean>(false);
   rent_until = signal<string | null>(null);
-  includes_accommodation = signal<boolean>(false);
+  includes_accommodation = signal<boolean | null>(null);
+  includes_food = signal<boolean | null>(null);
+  includes_activities = signal<boolean | null>(null);
+  readonly includesAccommodation = computed(() => this.includes_accommodation() ?? false);
+  readonly includesFood = computed(() => this.includes_food() ?? false);
+  readonly includesActivities = computed(() => this.includes_activities() ?? false);
   cost = signal<number | null>(null);
   booked_days = signal<number | null>(null);
 
@@ -77,6 +80,8 @@ export class Traverse {
     if (!rentUntil) return null;
     return this.tripService.plan()?.visits().get(rentUntil)!;
   });
+
+  readonly startsTour = computed(() => !!this.rent_until() && !this.rentUntilDangling());
 
   readonly rentUntilDangling = computed(() => {
     const rentUntil = this.rent_until();
@@ -96,7 +101,7 @@ export class Traverse {
       if (!traverse) continue;
 
       // 1. If this traverse starts a new rental, add it first
-      if (traverse.rent_until()) {
+      if (traverse.startsTour()) {
         activeRentals = activeRentals.filter(r => r.route.type() !== traverse.route.type());
         activeRentals.push(traverse);
       }
@@ -146,6 +151,15 @@ export class Traverse {
     return Math.max(daysBetween(start, end), 0) + 1;
   });
 
+  readonly estimateShares = computed<CostShares>(() => {
+    return estimateCostShares(this.route.type(), this.startsTour(), {
+      overnight: this.is_overnight(),
+      includesAccommodation: this.includesAccommodation(),
+      includesFood: this.includesFood(),
+      includesActivities: this.includesActivities()
+    });
+  });
+
   readonly tourSummary = computed<TourSummary | null>(() => {
     if (!this.rent_until() || !this.inItinerary() || this.rentUntilDangling()) return null;
 
@@ -167,95 +181,212 @@ export class Traverse {
         const departureAt = parseUTCDateTime(booking.departure_at()!);
         const arrivalAt = parseUTCDateTime(booking.arrival_at()!);
         return {
+          ref: booking,
           departureDate: parseUTCDate(booking.departure_at()!),
           arrivalDate: parseUTCDate(booking.arrival_at()!),
           dailyRate: (booking.final_price() ?? 0) / (daysBetween(departureAt, arrivalAt) + 1),
         };
       });
 
-    let estimatedTotal = 0;
-    let actualTotal = 0;
-    let projectedTotal = 0;
+    let estimated = CostBreakdown.empty();
+    let actual = CostBreakdown.empty();
+    let projected = CostBreakdown.empty();
+    let includesAccommodation = false;
+    let includesFood = false;
+    let includesActivities = false;
+    const estimateShares = this.estimateShares();
     for (let i = 0; i < days; i++) {
       const tourDate = parseUTCDate(new Date(start.getTime() + i * DAY_MS).toISOString());
       const coveringBookings = bookings.filter(booking =>
         booking.departureDate <= tourDate && booking.arrivalDate >= tourDate
       );
-      const actualDailyRate = coveringBookings.reduce((sum, booking) => sum + booking.dailyRate, 0);
-      estimatedTotal += estimatedDailyRate;
-      actualTotal += actualDailyRate;
-      projectedTotal += coveringBookings.length ? actualDailyRate : estimatedDailyRate;
+      const estimatedDay = splitContributions(estimatedDailyRate, estimateShares, 'tour', {
+        kind: 'planned', source: 'estimated',
+        group: category => `tour-${category}`,
+        label: category => `Tour ${category}`,
+      });
+      const dayShares = coveringBookings.length
+        ? coveringBookings.map(booking => sharesOf(booking.ref, estimateShares))
+        : [estimateShares];
+      includesAccommodation ||= dayShares.some(shares => shares.accommodation > 0);
+      includesFood ||= dayShares.some(shares => shares.food > 0);
+      includesActivities ||= dayShares.some(shares => shares.activities > 0);
+      let actualDay = CostBreakdown.empty();
+      for (const booking of coveringBookings) {
+        actualDay = actualDay.add(splitContributions(booking.dailyRate, sharesOf(booking.ref, estimateShares), 'tour', {
+          kind: 'tour', source: 'actual',
+          group: category => `tour-${category}`,
+          label: category => `Tour ${category}`,
+        }));
+      }
+      estimated = estimated.add(estimatedDay);
+      actual = actual.add(actualDay);
+      projected = projected.add(coveringBookings.length ? actualDay : estimatedDay);
     }
-
-    const includesAccommodation = this.includes_accommodation();
-    const parts = (total: number): TourParts => {
-      const accommodation = includesAccommodation && nights > 0
-        ? total * TOUR_ACCOMMODATION_SHARE
-        : 0;
-      return { total, accommodation, other: total - accommodation };
-    };
 
     return {
       days,
       nights,
       includesAccommodation,
-      est: parts(estimatedTotal),
-      act: parts(actualTotal),
-      proj: parts(projectedTotal),
+      includesFood,
+      includesActivities,
+      est: Object.assign(new TourParts(), estimated),
+      act: Object.assign(new TourParts(), actual),
+      proj: Object.assign(new TourParts(), projected),
     };
   });
 
-  readonly accommodationPerNight = computed(() => {
+  readonly perNight = computed(() => {
     const summary = this.tourSummary();
-    if (!summary || summary.nights === 0) return { est: 0, act: 0, proj: 0 };
+    if (!summary || summary.nights === 0) return { est: CostBreakdown.empty(), act: CostBreakdown.empty(), proj: CostBreakdown.empty() };
+    const factors = { accommodation: 1 / summary.nights, food: 1 / summary.nights, activities: 1 / summary.nights, miscellaneous: 1 / summary.nights };
     return {
-      est: summary.est.accommodation / summary.nights,
-      act: summary.act.accommodation / summary.nights,
-      proj: summary.proj.accommodation / summary.nights,
+      est: scaleBreakdownByCategories(summary.est, factors),
+      act: scaleBreakdownByCategories(summary.act, factors),
+      proj: scaleBreakdownByCategories(summary.proj, factors),
     };
+  });
+
+  readonly transportPerDay = computed(() => {
+    const summary = this.tourSummary();
+    if (!summary || summary.days === 0) return { est: 0, act: 0, proj: 0 };
+    return { est: summary.est.transport / summary.days, act: summary.act.transport / summary.days, proj: summary.proj.transport / summary.days };
   });
 
   readonly otherPerDay = computed(() => {
     const summary = this.tourSummary();
-    if (!summary || summary.days === 0) return { est: 0, act: 0, proj: 0 };
+    if (!summary || summary.days === 0) return { est: CostBreakdown.empty(), act: CostBreakdown.empty(), proj: CostBreakdown.empty() };
     return {
-      est: summary.est.other / summary.days,
-      act: summary.act.other / summary.days,
-      proj: summary.proj.other / summary.days,
+      est: scaleBreakdownByCategories(summary.est, { transport: 1 / summary.days, food: 1 / summary.days, activities: 1 / summary.days }),
+      act: scaleBreakdownByCategories(summary.act, { transport: 1 / summary.days, food: 1 / summary.days, activities: 1 / summary.days }),
+      proj: scaleBreakdownByCategories(summary.proj, { transport: 1 / summary.days, food: 1 / summary.days, activities: 1 / summary.days }),
+    };
+  });
+
+  readonly regularSummary = computed<RegularSummary | null>(() => {
+    if (!this.inItinerary()) return null;
+    // A tour of the same route type pays for this leg.
+    if (this.activeRentalSources().some(r => r.route.type() === this.route.type())) return null;
+
+    const est = this.route.estimated_cost() ?? 0;
+    const priced = this.overlappingBookings();   // already priced-only and limited to this route when not covered
+    const booked = priced.length > 0;
+    const act = priced.reduce((sum, b) => sum + b.final_price()!, 0);
+    const fallback = this.estimateShares();
+    const estB = splitContributions(est, fallback, 'leg', {
+      kind: 'planned', source: 'estimated', group: category => `leg-${category}`,
+      label: category => `Estimated ${category}`,
+    });
+    const actB = priced.reduce((total, booking) => total.add(splitContributions(
+      booking.final_price()!, sharesOf(booking, fallback), 'leg', {
+        kind: 'booked', source: 'actual', group: category => `leg-${category}`,
+        label: category => `Booked ${category}`,
+      }
+    )), CostBreakdown.empty());
+    const entry = this.entryDate();
+    const exit = this.exitDate();
+    return {
+      est, act, proj: booked ? act : est, booked, estB, actB, projB: booked ? actB : estB,
+      days: entry && exit ? Math.max(1, daysBetween(parseUTCDate(entry.toISOString()), parseUTCDate(exit.toISOString())) + 1) : 1,
+      nights: this.is_overnight() ? 1 : 0,
     };
   });
 
   readonly cost_ = computed<CostComparison>(() => {
     if (!this.inItinerary()) return CostComparison.empty();
+    const nights = this.is_overnight() ? 1 : 0;
+    let est = CostBreakdown.empty();    // numbers only
+    let act = CostBreakdown.empty();    // numbers only
+    let proj = CostBreakdown.empty();   // numbers + contributions (what the panels read)
+    const numbers = (b: CostBreakdown) => new CostBreakdown(b.accommodation, b.transport, b.food, b.activities, b.miscellaneous);
+
+    for (const rental of this.activeRentalSources()) {
+      const summary = rental.tourSummary();
+      if (!summary) continue;
+      const daysT = (rental.id === this.id ? 1 : Math.max(0, this.source.nights())) + nights;
+      const dayShare = daysT / summary.days;
+      const nightShare = summary.nights > 0 ? nights / summary.nights : dayShare;   // 0-night tours stay on the legs
+
+      for (const category of ['transport', 'accommodation', 'food', 'activities'] as const) {
+        const transport = category === 'transport';
+        const share = transport ? dayShare : nightShare;
+        const budget = summary.est[category] * share;
+        const actual = summary.act[category] * share;
+        const projected = summary.proj[category] * share;
+        est[category] += budget;
+        act[category] += actual;
+        if (!budget && !actual && !projected) continue;
+        proj = proj.add(tourContributions({
+          category, ...tourRow(category, rental.route.type()),
+          quantity: transport ? daysT : nights, unit: transport ? 'day' : 'night',
+          actual, projected, budget,
+        }));
+      }
+    }
+
+    const regular = this.regularSummary();
+    if (regular) {
+      const type = this.route.type() ?? 'other';
+      est = est.add(numbers(regular.estB));
+      act = act.add(numbers(regular.actB));
+      proj = proj.add(pairContributions(numbers(regular.projB), numbers(regular.estB), category => ({
+        kind: regular.booked ? 'booked' : 'planned',
+        source: regular.booked ? 'actual' : 'estimated',
+        ...(category === 'transport'
+          ? { group: `mode:${type}`, label: MODE_LABEL[type] ?? 'Other', quantity: 1, unit: 'leg' as const }
+          : { group: 'on-the-road', label: 'On the road', quantity: nights || undefined, unit: 'night' as const }),
+      })));
+    }
+    return new CostComparison(est, act, proj);
+  });
+
+  readonly cost___ = computed<CostComparison>(() => {
+    if (!this.inItinerary()) return CostComparison.empty();
 
     const activeRentals = this.activeRentalSources();
-    const r = this.route;
     const nights = (this.is_overnight() ? 1 : 0);
-    const baseEst = r.estimated_cost() ?? 0;
     const allBookings = this.allOverlappingBookings();
-    const directBookings = allBookings.filter(b => b.route_id === this.route_id);
-    const actualPrice = directBookings.reduce((sum, b) => sum + (b.final_price() ?? 0), 0);
-    const projPrice = directBookings.length > 0 ? actualPrice : (r.estimated_cost() ?? 0);
 
     let est = CostBreakdown.empty();
     let act = CostBreakdown.empty();
     let proj = CostBreakdown.empty();
+    const addTo = (target: CostBreakdown, value: CostBreakdown) => {
+      target.accommodation += value.accommodation;
+      target.transport += value.transport;
+      target.food += value.food;
+      target.activities += value.activities;
+      target.miscellaneous += value.miscellaneous;
+      target.contributions.push(...value.contributions);
+    };
 
     // ── 1. Accumulate costs from ALL active rentals ──
     for (const rentalSource of activeRentals) {
       const summary = rentalSource.tourSummary();
       if (summary) {
-        const daysT = (rentalSource.id === this.id ? 1 : Math.max(0, this.source.nights())) + nights;
-        const transportPerDay = rentalSource.otherPerDay();
-        const accommodationPerNight = rentalSource.accommodationPerNight();
-
-        est.transport += transportPerDay.est * daysT;
-        act.transport += transportPerDay.act * daysT;
-        proj.transport += transportPerDay.proj * daysT;
-
-        est.accommodation += accommodationPerNight.est * nights;
-        act.accommodation += accommodationPerNight.act * nights;
-        proj.accommodation += accommodationPerNight.proj * nights;
+        const stayDaysT = rentalSource.id === this.id ? 0 : Math.max(0, this.source.nights());
+        const daysT = (rentalSource.id === this.id ? 1 : stayDaysT) + nights;
+        const perNight = rentalSource.perNight();
+        const transportPerDay = rentalSource.transportPerDay();
+        const addRental = (target: CostBreakdown, nightParts: CostBreakdown, transport: number) => {
+          target.transport += transport * daysT;
+          if (summary.nights > 0) {
+            const factor = nights;
+            target.accommodation += nightParts.accommodation * factor;
+            target.food += nightParts.food * factor;
+            target.activities += nightParts.activities * factor;
+            target.miscellaneous += nightParts.miscellaneous * factor;
+          }
+        };
+        addRental(est, perNight.est, transportPerDay.est);
+        addRental(act, perNight.act, transportPerDay.act);
+        addRental(proj, perNight.proj, transportPerDay.proj);
+        if (summary.nights === 0) {
+          for (const [target, parts] of [[est, summary.est], [act, summary.act], [proj, summary.proj]] as const) {
+            const factor = daysT / summary.days;
+            target.accommodation += parts.accommodation * factor; target.food += parts.food * factor;
+            target.activities += parts.activities * factor; target.miscellaneous += parts.miscellaneous * factor;
+          }
+        }
         continue;
       }
 
@@ -266,56 +397,35 @@ export class Traverse {
         ? tourRate / rentalSource.tourDays()
         : tourRate;
       const coveredVisitNights = (rentalSource.id === this.id) ? 1 : (this.source.nights() || 0);
-      const total = dailyRate * (coveredVisitNights + nights);
-
-      const rentalBookings = allBookings.filter(b => b.route_id === rentalSource.route_id);
-      let actualTotal = 0;
+      const rentalBookings = allBookings.filter(b => b.route_id === rentalSource.route_id && b.final_price() != null);
+      const durationUnits = coveredVisitNights + nights;
+      const fallbackShares = rentalSource.estimateShares();
+      const estimatedParts = splitContributions(dailyRate * durationUnits, fallbackShares, 'tour', {
+        kind: 'planned', source: 'estimated', group: category => `tour-${category}`,
+        label: category => `Tour ${category}`,
+      });
+      let actualParts = CostBreakdown.empty();
       for (const b of rentalBookings) {
         if (b.departure_at() && b.arrival_at() && b.final_price() != null) {
           const numberOfDays = daysBetween(parseUTCDateTime(b.departure_at()!), parseUTCDateTime(b.arrival_at()!)) + 1;
           const actualDailyRate = b.final_price()! / numberOfDays;
-          actualTotal += actualDailyRate * (coveredVisitNights + nights);
+          actualParts = actualParts.add(splitContributions(actualDailyRate * durationUnits, sharesOf(b, fallbackShares), 'tour', {
+            kind: 'tour', source: 'actual', group: category => `tour-${category}`,
+            label: category => `Tour ${category}`,
+          }));
         }
       }
-      const projTotal = rentalBookings.length > 0 ? actualTotal : total;
-
-      if (rentalSource.includes_accommodation()) {
-        est.transport += total * (1 - TOUR_ACCOMMODATION_SHARE);
-        est.accommodation += total * TOUR_ACCOMMODATION_SHARE;
-        act.transport += actualTotal * (1 - TOUR_ACCOMMODATION_SHARE);
-        act.accommodation += actualTotal * TOUR_ACCOMMODATION_SHARE;
-        proj.transport += projTotal * (1 - TOUR_ACCOMMODATION_SHARE);
-        proj.accommodation += projTotal * TOUR_ACCOMMODATION_SHARE;
-      } else {
-        est.transport += total;
-        act.transport += actualTotal;
-        proj.transport += projTotal;
-      }
+      addTo(est, estimatedParts);
+      addTo(act, actualParts);
+      addTo(proj, rentalBookings.length > 0 ? actualParts : estimatedParts);
     }
 
-    // ── 2. Add current traverse route costs ONLY if not already covered by a matching tour/rental ──
-    const hasMatchingRental = activeRentals.some(rental => rental.route.type() === r.type());
-    if (!hasMatchingRental) {
-      const distKey = (nights > 0) ? r.type() : 'default';
-      const dist = ROUTE_DISTRIBUTIONS[distKey ?? 'default'] ?? ROUTE_DISTRIBUTIONS['default'];
-
-      est.transport += baseEst * dist.transport;
-      est.accommodation += baseEst * dist.accommodation;
-      est.food += baseEst * dist.food;
-      est.activities += baseEst * dist.activities;
-      est.miscellaneous += baseEst * dist.miscellaneous;
-
-      act.transport += actualPrice * dist.transport;
-      act.accommodation += actualPrice * dist.accommodation;
-      act.food += actualPrice * dist.food;
-      act.activities += actualPrice * dist.activities;
-      act.miscellaneous += actualPrice * dist.miscellaneous;
-
-      proj.transport += projPrice * dist.transport;
-      proj.accommodation += projPrice * dist.accommodation;
-      proj.food += projPrice * dist.food;
-      proj.activities += projPrice * dist.activities;
-      proj.miscellaneous += projPrice * dist.miscellaneous;
+    // ── 2. Regular leg price, only if no matching tour pays for it ──
+    const regular = this.regularSummary();
+    if (regular) {
+      addTo(est, regular.estB);
+      addTo(act, regular.actB);
+      addTo(proj, regular.projB);
     }
 
     return new CostComparison(est, act, proj);
@@ -410,7 +520,9 @@ export class Traverse {
     if ('priority' in data) this.priority.set(data.priority ?? 0);
     if ('is_overnight' in data) this.is_overnight.set(data.is_overnight ?? false);
     if ('rent_until' in data) this.rent_until.set(data.rent_until?.toString() ?? null);
-    if ('includes_accommodation' in data) this.includes_accommodation.set(data.includes_accommodation ?? false);
+    if ('includes_accommodation' in data) this.includes_accommodation.set(data.includes_accommodation ?? null);
+    if ('includes_food' in data) this.includes_food.set(data.includes_food ?? null);
+    if ('includes_activities' in data) this.includes_activities.set(data.includes_activities ?? null);
     if ('cost' in data) this.cost.set(data.cost ?? null);
     if ('booked_days' in data) this.booked_days.set(data.booked_days ?? null);
   }
@@ -425,6 +537,8 @@ export class Traverse {
       is_overnight: this.is_overnight(),
       rent_until: this.rent_until(),
       includes_accommodation: this.includes_accommodation(),
+      includes_food: this.includes_food(),
+      includes_activities: this.includes_activities(),
       cost: this.cost(),
       booked_days: this.booked_days()
     } as ITraverse;

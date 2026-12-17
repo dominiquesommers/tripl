@@ -20,6 +20,13 @@ export type UpdateVisit = Partial<Pick<IVisit, 'nights' | 'included'>>;
 
 const DAY_MS = 86_400_000;
 
+/** Display labels for the food-inclusion level of a booking. */
+const BOARD_LABELS: Record<string, string> = {
+  breakfast: 'Breakfast',
+  'half-board': 'Half board',
+  'full-board': 'Full board',
+};
+
 const STAY_LABELS: Record<string, string> = {
   excluded: 'Booked, room only',
   breakfast: 'Booked, breakfast included',
@@ -180,7 +187,7 @@ export class Visit {
 
       // 3. Add any new rentals starting from this visit's outgoing traverse
       const traverse = visit.nextTraverse();
-      if (traverse && traverse.rent_until()) {
+      if (traverse && traverse.startsTour()) {
         activeRentals = activeRentals.filter(r => r.route.type() !== traverse.route.type());
         activeRentals.push(traverse);
       }
@@ -193,70 +200,120 @@ export class Visit {
 
     const n = this.nights() || 0;
     const p = this.place;
-    const tourRentals = this.activeRentalSources().filter(r => r.includes_accommodation());
     const entry = this.entryDate();
     const exit  = this.exitDate();
+    const activeTours = this.activeRentalSources(); //.filter(r => !!r.rent_until());
+    const covers = (r: Traverse, c: 'accommodation' | 'food') => {
+      const s = r.tourSummary();
+      if (!s || s.nights === 0) return false;
+      const booked = c === 'accommodation' ? s.includesAccommodation : s.includesFood;
+      return r.estimateShares()[c] > 0 || booked;
+    };
+    const tourRentals = activeTours.filter(r => covers(r, 'accommodation'));
+    const tourFoodCovered = activeTours.some(r => covers(r, 'food'));
     const shouldChargeAcc = tourRentals.length === 0;
 
     const est = new CostBreakdown(
       shouldChargeAcc ? n * (p.accommodation_cost() ?? 0) : 0,
-      0, n * (p.food_cost() ?? 0), 0, n * (p.miscellaneous_cost() ?? 0));
+      0, (tourFoodCovered ? 0 : n * (p.food_cost() ?? 0)), 0, n * (p.miscellaneous_cost() ?? 0));
+
+    let tourFoodAct = CostBreakdown.empty();
+    let tourFoodImpEst = CostBreakdown.empty();
+    let miscAct = CostBreakdown.empty();
+    let miscImpEst = CostBreakdown.empty();
+    let tourFoodPerDay = 0;
 
     if (!entry || !exit || !this.tripService.trip()) {
       return new CostComparison(est, est.clone(), est.clone());
     }
 
-    // ── Accommodation ──────────────────────────────────────────
-    let accAct = CostBreakdown.empty();
-    let accImpEst = CostBreakdown.empty();
-    for (const rental of tourRentals) {
+    const nightsElapsed = this.nightsElapsed();
+    const nightsRemaining = Math.max(0, n - nightsElapsed);
+
+    for (const rental of activeTours) {
       const summary = rental.tourSummary();
       if (!summary) continue;
-
-      const perNight = rental.accommodationPerNight();
-      est.accommodation += perNight.est * n;
-
-      const bookedValue = perNight.act * n;
-      if (bookedValue !== 0) {
-        const booked = CostBreakdown.fromContribution({
-          category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
-          quantity: n, unit: 'night', ...CATEGORY_META.accommodation,
-          value: bookedValue, source: 'actual'
-        });
-        accAct = accAct.add(booked);
-        accImpEst = accImpEst.add(booked);
-      }
-
-      const unbookedValue = (perNight.proj - perNight.act) * n;
-      if (unbookedValue !== 0) {
-        accImpEst = accImpEst.add(CostBreakdown.fromContribution({
-          category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
-          quantity: 0, unit: 'night', ...CATEGORY_META.accommodation,
-          value: unbookedValue, source: 'estimated'
-        }));
+      if (summary.nights === 0) continue;
+      const perNight = rental.perNight();
+      est.accommodation += perNight.est.accommodation * n;
+      est.food += perNight.est.food * n;
+      est.miscellaneous += perNight.est.miscellaneous * n;
+      tourFoodPerDay += perNight.proj.food;
+      for (const category of ['food', 'miscellaneous'] as const) {
+        const bucket = category === 'food' ? [tourFoodAct, tourFoodImpEst] : [miscAct, miscImpEst];
+        const group = `tour-${category}`;
+        const label = `Tour ${category}`;
+        const bookedValue = perNight.act[category] * n;
+        const budget = perNight.est[category] * n;
+        if (bookedValue !== 0 || (budget !== 0 && perNight.proj[category] === 0)) {
+          const contribution = CostBreakdown.fromContribution({ category, kind: 'tour', group, label, quantity: n, unit: 'night', ...CATEGORY_META[category], value: bookedValue, budget, source: 'actual' });
+          bucket[0] = bucket[0].add(contribution); bucket[1] = bucket[1].add(contribution);
+        }
+        const estimatedValue = (perNight.proj[category] - perNight.act[category]) * n;
+        if (estimatedValue !== 0) bucket[1] = bucket[1].add(CostBreakdown.fromContribution({ category, kind: 'tour', group, label, quantity: bookedValue === 0 ? n : 0, unit: 'night', ...CATEGORY_META[category], value: estimatedValue, budget: bookedValue === 0 ? budget : 0, source: 'estimated' }));
+        if (category === 'food') { tourFoodAct = bucket[0]; tourFoodImpEst = bucket[1]; }
+        else { miscAct = bucket[0]; miscImpEst = bucket[1]; }
       }
     }
 
-    if (shouldChargeAcc) {
-      const bookings = this.overlappingBookings().map(booking => {
-        const checkIn = parseUTCDate(booking.check_in()!);
-        const checkOut = parseUTCDate(booking.check_out()!);
-        return { booking, checkIn, checkOut, nights: daysBetween(checkIn, checkOut) };
-      });
+    // Bookings that overlap this visit, with their dates parsed once.
+    const coverages = this.overlappingBookings().map(booking => {
+      const checkIn = parseUTCDate(booking.check_in()!);
+      const checkOut = parseUTCDate(booking.check_out()!);
+      return { booking, checkIn, checkOut, nights: daysBetween(checkIn, checkOut) };
+    });
+    const coverageAt = (night: Date, requireFood = false) =>
+      coverages.find(c =>
+        c.nights > 0 && night >= c.checkIn && night < c.checkOut &&
+        (!requireFood || c.booking.food_pct() > 0));
+
+    // ── Accommodation ──────────────────────────────────────────
+    let accAct = CostBreakdown.empty();
+    let accImpEst = CostBreakdown.empty();
+    if (tourRentals.length > 0) {
+      for (const rental of tourRentals) {
+        const summary = rental.tourSummary();
+        if (!summary) continue;
+
+        if (summary.nights === 0) continue;
+        const perNight = rental.perNight();
+        const bookedValue = perNight.act.accommodation * n;
+        const budget = perNight.est.accommodation * n;
+        if (bookedValue !== 0 || (budget !== 0 && perNight.proj.accommodation === 0)) {
+          const booked = CostBreakdown.fromContribution({
+            category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
+            quantity: n, unit: 'night', ...CATEGORY_META.accommodation,
+            value: bookedValue, budget, source: 'actual'
+          });
+          accAct = accAct.add(booked);
+          accImpEst = accImpEst.add(booked);
+        }
+
+        const unbookedValue = (perNight.proj.accommodation - perNight.act.accommodation) * n;
+        if (unbookedValue !== 0) {
+          accImpEst = accImpEst.add(CostBreakdown.fromContribution({
+            category: 'accommodation', kind: 'tour', group: 'tour', label: 'Tour accommodation',
+            quantity: bookedValue === 0 ? n : 0, unit: 'night', ...CATEGORY_META.accommodation,
+            value: unbookedValue, budget: bookedValue === 0 ? budget : 0, source: 'estimated'
+          }));
+        }
+      }
+    } else {
       let estimatedNights = 0;
       for (let i = 0; i < n; i++) {
         const night = new Date(entry.getTime() + i * DAY_MS);
-        const coverage = bookings.find(({ checkIn, checkOut }) => night >= checkIn && night < checkOut);
-        if (!coverage || coverage.nights <= 0) {
+        const coverage = coverageAt(night);
+        if (!coverage) {
           estimatedNights++;
           continue;
         }
         const { booking, nights } = coverage;
         const amount = (booking.final_price() ?? 0) * (1 - booking.food_pct() / 100) / nights;
+        const inclusion = booking.foodInclusion();
         const contribution = CostBreakdown.fromContribution({
-          category: 'accommodation', kind: 'booked', group: `stay:${booking.foodInclusion()}`,
-          label: STAY_LABELS[booking.foodInclusion()] ?? 'Booked', quantity: 1, unit: 'night',
-          ...CATEGORY_META.accommodation, value: amount, source: 'actual'
+          category: 'accommodation', kind: 'booked', group: `stay:${inclusion}`,
+          label: STAY_LABELS[inclusion] ?? 'Booked', quantity: 1, unit: 'night',
+          ...CATEGORY_META.accommodation, value: amount, budget: p.accommodation_cost() ?? 0, source: 'actual'
         });
         accAct = accAct.add(contribution);
         accImpEst = accImpEst.add(contribution);
@@ -265,7 +322,7 @@ export class Visit {
         accImpEst = accImpEst.add(CostBreakdown.fromContribution({
           category: 'accommodation', kind: 'remaining', group: 'remaining', label: 'Estimate',
           quantity: estimatedNights, unit: 'night', ...CATEGORY_META.accommodation,
-          value: estimatedNights * (p.accommodation_cost() ?? 0), source: 'estimated'
+          value: estimatedNights * (p.accommodation_cost() ?? 0), budget: estimatedNights * (p.accommodation_cost() ?? 0), source: 'estimated'
         }));
       }
     }
@@ -273,80 +330,86 @@ export class Visit {
     // ── Food ────────────────────────────────────────────────────
     let foodAct = CostBreakdown.empty();
     let foodImpEst = CostBreakdown.empty();
-    const bookingNights = this.overlappingBookings().map(booking => {
-      const checkIn = parseUTCDate(booking.check_in()!);
-      const checkOut = parseUTCDate(booking.check_out()!);
-      return { booking, checkIn, checkOut, nights: daysBetween(checkIn, checkOut) };
-    });
-    const remainingNightValues: number[] = [];
-    const boardLabels: Record<string, string> = {
-      breakfast: 'Breakfast', 'half-board': 'Half board', 'full-board': 'Full board'
-    };
+    const dailyFood = p.food_cost() ?? 0;
+    let foodRemaining = 0;
+    let foodRemainingNights = 0;
+
     for (let i = 0; i < n; i++) {
       const night = new Date(entry.getTime() + i * DAY_MS);
-      const coverage = bookingNights.find(({ booking, checkIn, checkOut, nights }) =>
-        booking.food_pct() > 0 && nights > 0 && night >= checkIn && night < checkOut
-      );
+      const coverage = tourFoodCovered ? undefined : coverageAt(night, true);
       const boardValue = coverage
         ? (coverage.booking.final_price() ?? 0) * coverage.booking.food_pct() / 100 / coverage.nights
         : 0;
+
       if (coverage) {
         const inclusion = coverage.booking.foodInclusion();
         const contribution = CostBreakdown.fromContribution({
           category: 'food', kind: 'booked', group: `board:${inclusion}`,
-          label: boardLabels[inclusion] ?? 'Board', quantity: 1, unit: 'night',
-          ...CATEGORY_META.food, value: boardValue, source: 'actual'
+          label: BOARD_LABELS[inclusion] ?? 'Board', quantity: 1, unit: 'night',
+          ...CATEGORY_META.food, value: boardValue, budget: Math.min(dailyFood, boardValue), source: 'actual'
         });
         foodAct = foodAct.add(contribution);
         foodImpEst = foodImpEst.add(contribution);
       }
-      if (i >= this.nightsElapsed()) {
-        remainingNightValues.push(Math.max(0, (p.food_cost() ?? 0) - boardValue));
+
+      // Nights still to come: budget minus whatever board already covers.
+      if (i >= nightsElapsed && !tourFoodCovered) {
+        foodRemainingNights++;
+        foodRemaining += Math.max(0, dailyFood - boardValue - tourFoodPerDay);
       }
     }
-    const foodExpenses = this.foodExpenses();
-    const foodSpent = foodExpenses.reduce((sum, expense) => sum + expense.amount(), 0);
-    if (foodExpenses.length > 0) {
+
+    const foodSpent = this.foodExpenses().reduce((sum, expense) => sum + expense.amount(), 0);
+    foodAct = foodAct.add(tourFoodAct);
+    foodImpEst = foodImpEst.add(tourFoodImpEst);
+    let foodElapsedBudget = 0;
+    for (let i = 0; !tourFoodCovered && i < Math.min(nightsElapsed, n); i++) {
+      const night = new Date(entry.getTime() + i * DAY_MS);
+      const coverage = tourFoodCovered ? undefined : coverageAt(night, true);
+      const boardValue = coverage ? (coverage.booking.final_price() ?? 0) * coverage.booking.food_pct() / 100 / coverage.nights : 0;
+      foodElapsedBudget += Math.max(0, dailyFood - boardValue);
+    }
+    if (foodSpent > 0 || foodElapsedBudget > 0) {
       const contribution = CostBreakdown.fromContribution({
         category: 'food', kind: 'spent', group: 'expenses', label: 'Expenses',
-        ...CATEGORY_META.food, value: foodSpent, source: 'actual'
+        ...CATEGORY_META.food, value: foodSpent, budget: foodElapsedBudget, source: 'actual'
       });
       foodAct = foodAct.add(contribution);
       foodImpEst = foodImpEst.add(contribution);
     }
-    const foodRemaining = remainingNightValues.reduce((sum, value) => sum + value, 0);
-    if (remainingNightValues.length > 0 && foodRemaining > 0) {
+    if (foodRemainingNights > 0 && foodRemaining > 0) {
       foodImpEst = foodImpEst.add(CostBreakdown.fromContribution({
         category: 'food', kind: 'remaining', group: 'remaining', label: 'Remaining budget',
-        quantity: remainingNightValues.length, unit: 'night', ...CATEGORY_META.food,
-        value: foodRemaining, source: 'estimated'
+        quantity: foodRemainingNights, unit: 'night', ...CATEGORY_META.food,
+        value: foodRemaining, budget: foodRemaining, source: 'estimated'
       }));
     }
 
     // ── Miscellaneous ───────────────────────────────────────────
-    let miscAct = CostBreakdown.empty();
-    let miscImpEst = CostBreakdown.empty();
-    const miscExpenses = this.miscExpenses();
-    const miscSpent = miscExpenses.reduce((sum, expense) => sum + expense.amount(), 0);
-    if (miscExpenses.length > 0) {
+    const miscSpent = this.miscExpenses().reduce((sum, expense) => sum + expense.amount(), 0);
+    const miscElapsedBudget = Math.min(nightsElapsed, n) * (p.miscellaneous_cost() ?? 0);
+    if (miscSpent > 0 || miscElapsedBudget > 0) {
       const contribution = CostBreakdown.fromContribution({
         category: 'miscellaneous', kind: 'spent', group: 'expenses', label: 'Expenses',
-        ...CATEGORY_META.miscellaneous, value: miscSpent, source: 'actual'
+        ...CATEGORY_META.miscellaneous, value: miscSpent, budget: miscElapsedBudget, source: 'actual'
       });
       miscAct = miscAct.add(contribution);
       miscImpEst = miscImpEst.add(contribution);
     }
-    const remaining = Math.max(0, n - this.nightsElapsed());
-    const miscRemaining = remaining * (p.miscellaneous_cost() ?? 0);
-    if (remaining > 0 && miscRemaining > 0) {
+    const miscRemaining = nightsRemaining * (p.miscellaneous_cost() ?? 0);
+    if (nightsRemaining > 0 && miscRemaining > 0) {
       miscImpEst = miscImpEst.add(CostBreakdown.fromContribution({
         category: 'miscellaneous', kind: 'remaining', group: 'remaining', label: 'Remaining budget',
-        quantity: remaining, unit: 'night', ...CATEGORY_META.miscellaneous,
-        value: miscRemaining, source: 'estimated'
+        quantity: nightsRemaining, unit: 'night', ...CATEGORY_META.miscellaneous,
+        value: miscRemaining, budget: miscRemaining, source: 'estimated'
       }));
     }
 
-    return new CostComparison(est, accAct.add(foodAct).add(miscAct), accImpEst.add(foodImpEst).add(miscImpEst));
+    return new CostComparison(
+      est,
+      accAct.add(foodAct).add(miscAct),
+      accImpEst.add(foodImpEst).add(miscImpEst)
+    );
   });
 
   readonly foodExpenses = computed(() => {
@@ -412,7 +475,7 @@ export class Visit {
 
     // Housing rentals. Assumed to cover the whole visit (they carry no dates of their own here).
     for (const rental of this.activeRentalSources()) {
-      if (!rental.includes_accommodation()) continue;
+      if (!rental.includesAccommodation()) continue;
       const s = rental.bookingStatus() as NightStatus;
       for (let i = 0; i < nights; i++) raise(i, s);
     }
@@ -440,7 +503,7 @@ export class Visit {
     if (!this.inItinerary()) return 'not-in-itinerary';
     if (this.nights() === 0) return 'layover';
     const s = this.nightStatuses();
-    if (!s.length || !this.inItinerary() || !this.included()) return null;
+    if (!s.length || !this.included()) return null;
     return s.reduce((worst, x) => (URGENCY_RANK[x] > URGENCY_RANK[worst] ? x : worst));
   });
 

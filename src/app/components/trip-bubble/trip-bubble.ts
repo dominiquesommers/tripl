@@ -8,6 +8,7 @@ import {Trip} from '../../models/trip';
 import {IUserPlan, IUserTrip, UserPlan, UserTrip} from '../../models/user';
 import {LucideAngularModule } from 'lucide-angular';
 import {AuthService} from '../../services/auth';
+import {UiService} from '../../services/ui';
 import {OverlayMenu} from '../ui/overlay-menu/overlay-menu';
 import {OverlayMenuAction} from '../../models/overlay-menu';
 import { NotificationService } from '../../services/notification';
@@ -18,13 +19,17 @@ import { NotificationService } from '../../services/notification';
   standalone: true,
   imports: [CommonModule, DragDropModule, LucideAngularModule, OverlayMenu],
   templateUrl: './trip-bubble.html',
-  styleUrls: ['./trip-bubble.css']
+  styleUrls: ['./trip-bubble.css'],
+  host: {
+    '[class.sidebar-open]': 'tripService.trip() && tripService.plan() && uiService.isSidebarOpen() && !uiService.isMobile()'
+  }
 })
 export class TripBubble {
   private eRef = inject(ElementRef);
   tripService = inject(TripService);
   authService = inject(AuthService);
   notifierService = inject(NotificationService);
+  uiService = inject(UiService);
   router = inject(Router);
 
   showPlanMenu = false;

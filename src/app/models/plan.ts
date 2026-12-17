@@ -3,7 +3,8 @@ import { Visit } from './visit';
 import {ITraverse, Traverse} from './traverse';
 import {Place} from './place';
 import {IVisit} from './visit';
-import {CostComparison} from './cost';
+import type { Country } from './country';
+import {CostComparison, dumpCostTree, AggregateCostBreakdown, categoryRows, costSummary, assertCostComparisonBreakdowns} from './cost';
 import {TripService} from '../services/trip';
 import {COUNTRY_FLAGS} from '../components/map-handler/config/countries.config';
 import {Season} from './season';
@@ -76,16 +77,70 @@ export class Plan {
       .filter((t): t is Traverse => !!t);
   });
 
+  readonly visitedCountries = computed<Country[]>(() => {
+    const seen = new Set<Country>();
+    const result: Country[] = [];
+    for (const visit of this.itinerary()) {
+      const country = visit.place.country;
+      if (seen.has(country) || !country.inItinerary()) continue;
+      seen.add(country);
+      result.push(country);
+    }
+    return result;
+  });
+
+  readonly countryCosts = computed(() =>
+    this.visitedCountries().map(country => ({ country, cost: country.cost() })));
+
+  readonly betweenCost = computed(() =>
+    [...(this.tripService.trip()?.routes().values() ?? [])]
+      .filter(r => r.isCrossCountry())
+      .reduce((t, r) => t.add(r.cost()), CostComparison.empty()));
+
   readonly cost = computed<CostComparison>(() => {
+    const total = this.countryCosts().reduce((t, e) => t.add(e.cost), CostComparison.empty()).add(this.betweenCost());
+    assertCostComparisonBreakdowns(total);
+    return total;
+  });
+
+  private readonly hasBetween = computed(() => {
+    const b = this.betweenCost();
+    return b.improvedEstimate.total !== 0 || b.estimated.total !== 0;
+  });
+
+  /** Countries in itinerary order plus Between countries, so the list adds up to cost(). */
+  readonly overview = computed(() => {
+    const entries = this.countryCosts().map(e => ({
+      id: e.country.id, name: e.country.name, ...costSummary(e.cost), breakdown: categoryRows(e.cost),
+    }));
+    if (this.hasBetween()) {
+      const between = this.betweenCost();
+      entries.push({ id: 'between', name: 'Between countries', ...costSummary(between), breakdown: categoryRows(between) });
+    }
+    return entries;
+  });
+
+  /** Trip popup rows: category totals over the countries, plus one Between countries row. */
+  readonly tripBreakdown = computed<AggregateCostBreakdown[]>(() => {
+    const countries = this.countryCosts().reduce((t, e) => t.add(e.cost), CostComparison.empty());
+    const rows = categoryRows(countries);
+    if (this.hasBetween()) {
+      rows.push({ ...this.betweenCost().improvedEstimate.sectionTotal(), label: 'Between countries', icon: 'route', iconColor: '#8e8e93' });
+    }
+    return rows;
+  });
+
+  readonly danglingTours = computed(() => this.traversesArray().filter(t => t.rentUntilDangling()));
+
+  readonly cost___ = computed<CostComparison>(() => {
     let total = CostComparison.empty();
     const trip = this.tripService.trip();
     if (!trip) return total;
     Array.from(trip.countries().values()).forEach(c => {
-      // if (c.cost().estimated.total !== 0) console.log('adding from country', c.name, c.cost().estimated.total);
       total = total.add(c.cost());
     });
+    console.log(dumpCostTree(Array.from(trip.countries().values())));
     Array.from(trip.routes().values()).filter(r => r.isCrossCountry()).forEach(r => {
-      // if (r.cost().estimated.total !== 0) console.log('adding from cross country', r.id);
       total = total.add(r.cost());
     });
     return total;

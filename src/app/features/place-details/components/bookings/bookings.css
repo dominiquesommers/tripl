@@ -16,11 +16,14 @@
 
 .ledger-row {
   position: relative;
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
   gap: 8px;
   /* padding: 6px 8px 6px 0; */
 }
+
+.cost-groups { display: contents; }
 
 .ledger-row::after {
   content: "";
@@ -51,11 +54,12 @@
   border-radius: 4px;
   /* font-style: italic; */
   transition: all 0.15s ease;
+  overflow-wrap: anywhere;
 }
 
-.ledger-row > app-cost-badge {
-  flex: 0 0 auto;
-  margin-left: auto;
+.ledger-row > app-cost {
+  min-width: 0;
+  justify-self: end;
   font-size: 15px;
 }
 

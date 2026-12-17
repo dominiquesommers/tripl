@@ -10,9 +10,9 @@ import {CurrencyPipe} from '@angular/common';
 import {Country} from '../../../../models/country';
 import {LucideAngularModule} from 'lucide-angular';
 import {Place} from '../../../../models/place';
-import {CostComparison} from '../../../../models/cost';
+import {CostComparison, AggregateCostBreakdown} from '../../../../models/cost';
 import {COUNTRY_FLAGS} from '../../../../components/map-handler/config/countries.config';
-import {Cost, AggregateCostBreakdown} from '../../../../components/ui2/cost/cost';
+import {Cost} from '../../../../components/ui2/cost/cost';
 
 const PROJECTION_COLOR = '#93b4d4';
 const ACTUAL_COLOR = '#f5c26b';
@@ -197,12 +197,12 @@ export class CostOverview {
   // ── Category icon/color mapping for app-cost breakdown tooltips ───────
   // NOTE: guessed to match the palette already used in barChartData below.
   // Swap for your real getCategoryIcon()/getCategoryColor() helpers if you have them.
-  private readonly categoryIcons: Record<string, string> = {
-    accommodation: 'bed',
-    food: 'utensils',
-    transport: 'car',
-    miscellaneous: 'shopping-bag'
-  };
+  // private readonly categoryIcons: Record<string, string> = {
+  //   accommodation: 'bed',
+  //   food: 'utensils',
+  //   transport: 'car',
+  //   miscellaneous: 'shopping-bag'
+  // };
 
   private readonly categoryColors: Record<string, string> = {
     accommodation: '#85C1E9',
@@ -211,23 +211,23 @@ export class CostOverview {
     miscellaneous: '#F8C471'
   };
 
-  private breakdownFor(cost: CostComparison): AggregateCostBreakdown[] {
-    // Prefer actual category values once real spend exists, else fall back to estimate.
-    const source = cost.actual.total > 0 ? cost.actual : cost.estimated;
-    return [
-      {icon: this.categoryIcons['accommodation'], iconColor: this.categoryColors['accommodation'], label: 'Accommodation', value: source.accommodation},
-      {icon: this.categoryIcons['food'], iconColor: this.categoryColors['food'], label: 'Food', value: source.food},
-      {icon: this.categoryIcons['transport'], iconColor: this.categoryColors['transport'], label: 'Transport', value: source.transport},
-      {icon: this.categoryIcons['miscellaneous'], iconColor: this.categoryColors['miscellaneous'], label: 'Misc', value: source.miscellaneous},
-    ];
-  }
+  // private breakdownFor(cost: CostComparison): AggregateCostBreakdown[] {
+  //   // Prefer actual category values once real spend exists, else fall back to estimate.
+  //   const source = cost.actual.total > 0 ? cost.actual : cost.estimated;
+  //   return [
+  //     {icon: this.categoryIcons['accommodation'], iconColor: this.categoryColors['accommodation'], label: 'Accommodation', value: source.accommodation},
+  //     {icon: this.categoryIcons['food'], iconColor: this.categoryColors['food'], label: 'Food', value: source.food},
+  //     {icon: this.categoryIcons['transport'], iconColor: this.categoryColors['transport'], label: 'Transport', value: source.transport},
+  //     {icon: this.categoryIcons['miscellaneous'], iconColor: this.categoryColors['miscellaneous'], label: 'Misc', value: source.miscellaneous},
+  //   ];
+  // }
 
-  readonly totalBreakdown = computed<AggregateCostBreakdown[]>(() => this.breakdownFor(this.total2()));
-  readonly toDateBreakdown = computed<AggregateCostBreakdown[]>(() => this.breakdownFor(this.toDate()));
+  // readonly totalBreakdown = computed<AggregateCostBreakdown[]>(() => this.breakdownFor(this.total2()));
+  // readonly toDateBreakdown = computed<AggregateCostBreakdown[]>(() => this.breakdownFor(this.toDate()));
 
-  countryBreakdown(country: Country): AggregateCostBreakdown[] {
-    return this.breakdownFor(country.cost());
-  }
+  // countryBreakdown(country: Country): AggregateCostBreakdown[] {
+  //   return this.breakdownFor(country.cost());
+  // }
 
   readonly isAllCountriesSelected = computed(() => {
     const selected = this.selectedCountries();
@@ -493,20 +493,7 @@ export class CostOverview {
     };
   });
 
-  readonly visitedCountries = computed<Country[]>(() => {
-    const plan = this.tripService.plan();
-    if (!plan) return [];
-
-    const countries: Country[] = [];
-    const seen = new Set<Country>();
-    for (const visit of plan.itinerary()) {
-      const country = visit.place.country;
-      if (seen.has(country) || !country.inItinerary()) continue;
-      seen.add(country);
-      countries.push(country);
-    }
-    return countries;
-  });
+  readonly visitedCountries = computed(() => this.tripService.plan()?.visitedCountries() ?? [])
 
   readonly lineChartOptions: ChartOptions = {
     responsive: true,

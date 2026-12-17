@@ -9,7 +9,7 @@ const PRIVATE_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 const PRIVATE_KEYS = ['expenses', 'placeBookings', 'routeBookings', 'members'] as const;
 type Role = 'owner' | 'member' | 'viewer';
 type RecordValue<T> = { schema: number; savedAt: number; data: T };
-const PLAN_PRIVATE_FIELDS = ['cost', 'booked_days', 'rent_until', 'includes_accommodation'] as const;
+const PLAN_PRIVATE_FIELDS = ['cost', 'booked_days', 'rent_until', 'includes_accommodation', 'includes_food', 'includes_activities'] as const;
 export type PrivateTripRecord = RecordValue<Partial<TripDataPackage>> & { uid: string; role: Role };
 
 export function splitPackage(pkg: TripDataPackage): { public: TripDataPackage; private: Partial<TripDataPackage> } {

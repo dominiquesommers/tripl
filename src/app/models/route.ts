@@ -4,7 +4,7 @@ import { Traverse } from './traverse';
 import {TripService} from '../services/trip';
 import {Country} from './country';
 import { computeRouteSpline, distSq, LngLat } from '../utils/geo';
-import {CostBreakdown, CostComparison} from './cost';
+import {CostBreakdown, CostComparison, assertCostComparisonBreakdowns} from './cost';
 import {LngLatLike} from 'mapbox-gl';
 import { LAND_MODES } from '../components/map-handler/config/map-styles.config';
 
@@ -139,7 +139,7 @@ export class Route {
 
   /** Traverses in the itinerary that start a tour on this route (priced from estimated_cost_tour). */
   readonly tourStarts = computed(() =>
-    this.traverses().filter(t => t.inItinerary() && !!t.rent_until())
+    this.traverses().filter(t => t.inItinerary() && t.startsTour())
   );
 
   /** Traverses in the itinerary priced from estimated_cost, i.e. not covered by a rental of the same type. */
@@ -166,6 +166,7 @@ export class Route {
     this.traverses().forEach(t => {
       total = total.add(t.cost_());
     });
+    assertCostComparisonBreakdowns(total)
     return total;
   });
 

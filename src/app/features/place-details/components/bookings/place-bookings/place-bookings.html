@@ -58,6 +58,7 @@
               </div>
 
               <app-cost
+                [excludeEstimated]="true"
                 [estimatedCost]="null"
                 [actualCost]="booking.final_price()"
                 [expenses]="bookingExpenses(booking)"

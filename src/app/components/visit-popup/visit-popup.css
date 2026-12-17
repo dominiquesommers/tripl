@@ -386,7 +386,7 @@
   pointer-events: none; /* Ensures the stripe doesn't block clicks */
 }
 .bed-check:hover { background: rgba(255, 255, 255, 0.1); }
-.bed-check.active { color: #3b82f6; }
+.bed-check.active { color: var(--inclusion-color, #3b82f6); }
 .bed-check.no-interaction:hover {
   background: transparent !important;
   color: rgba(255, 255, 255, 0.4) !important;

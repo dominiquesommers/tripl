@@ -312,11 +312,25 @@
                   (click)="onFlyTo(activeRentalTarget)"
                   (mouseenter)="highlightVisit(activeRentalTarget)"
                   (mouseleave)="clearVisitHighlight()">
-                    <div class="rent-until-wrapper" style="display: flex; align-items: center; gap: 8px; flex-grow: 1;">
+                    <div class="rent-until-wrapper" style="display: flex; align-items: center; gap: 2px; flex-grow: 1;">
                       <span class="text-truncate" style="opacity: 0.7; font-size: 11px;">Tour end: {{ activeRentalTarget!.place.name() || "-"}}</span>
-                      <div class="bed-check icon-btn" [class.active]="activeRental.includes_accommodation()"
+                      <div class="bed-check icon-btn" [class.active]="activeRental.includesAccommodation()"
+                          [style.--inclusion-color]="categoryMeta.accommodation.iconColor"
+                          [title]="activeRental.includesAccommodation() ? 'Exclude accommodation' : 'Include accommodation'"
                           (click)="authService.canEdit() && $event.stopPropagation(); authService.canEdit() && toggleAccommodation(activeRental)">
-                        <lucide-icon name="bed" [size]="16"></lucide-icon>
+                        <lucide-icon name="bed" [size]="14"></lucide-icon>
+                      </div>
+                      <div class="bed-check icon-btn" [class.active]="activeRental.includesFood()"
+                          [style.--inclusion-color]="categoryMeta.food.iconColor"
+                          [title]="activeRental.includesFood() ? 'Exclude food' : 'Include food'"
+                          (click)="authService.canEdit() && $event.stopPropagation(); authService.canEdit() && toggleFood(activeRental)">
+                        <lucide-icon [name]="categoryMeta.food.icon" [size]="14"></lucide-icon>
+                      </div>
+                      <div class="bed-check icon-btn" [class.active]="activeRental.includesActivities()"
+                          [style.--inclusion-color]="categoryMeta.activities.iconColor"
+                          [title]="activeRental.includesActivities() ? 'Exclude activities' : 'Include activities'"
+                          (click)="authService.canEdit() && $event.stopPropagation(); authService.canEdit() && toggleActivities(activeRental)">
+                        <lucide-icon [name]="categoryMeta.activities.icon" [size]="14"></lucide-icon>
                       </div>
                     </div>
                     @if (authService.canEdit() && activeRental.source === visit()) {

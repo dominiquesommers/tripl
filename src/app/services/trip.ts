@@ -1,7 +1,7 @@
 import {Injectable, inject, signal, effect, computed, untracked, Signal} from '@angular/core';
 import {
   Observable, tap, forkJoin, switchMap, catchError, throwError, shareReplay, concat, from,
-  finalize, EMPTY, of, combineLatest, Subject, defaultIfEmpty, filter, take, timeout
+  finalize, EMPTY, of, combineLatest, Subject, defaultIfEmpty, filter, take, timeout, defer
 } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { ApiService } from './api';
@@ -31,6 +31,7 @@ import {IPlaceBooking, NewPlaceBooking, PlaceBooking, UpdatePlaceBooking} from '
 import {IRouteBooking, NewRouteBooking, RouteBooking, UpdateRouteBooking} from '../models/route-booking';
 import { NavigationService } from './navigation';
 import { hasChanges } from '../utils/changes';
+import { logLoadTiming, startLoadTimer } from '../utils/load-timing';
 import { TripCacheService, splitPackage } from './trip-cache';
 
 
@@ -58,6 +59,7 @@ export class TripService {
   private shownTrips = new Map<string, Trip>();
   private shownPlanPackages = new Map<string, PlanDataPackage>();
   private shownPlans = new Map<string, Plan>();
+  private readonly planPackageSources = new WeakMap<object, 'cache' | 'backend'>();
 
   private readonly resetInteractionSubject = new Subject<void>();
   readonly resetInteraction$ = this.resetInteractionSubject.asObservable();
@@ -127,28 +129,56 @@ export class TripService {
       if (!planId) return of(null);
       if (this.loadingPlanId() === planId) return EMPTY;
       this.loadingPlanId.set(planId);
-      const dataSource$: Observable<PlanDataPackage> = !environment.useMock
-        ? this.apiService.get<PlanDataPackage>(`plans/${planId}`)
-        : this.mockService.fetchPlanMockAggregate(planId);
+      const dataSource$: Observable<PlanDataPackage> = defer(() => {
+        const requestStartedAt = startLoadTimer();
+        logLoadTiming('plan backend request started', { planId });
+        const request$ = !environment.useMock
+          ? this.apiService.get<PlanDataPackage>(`plans/${planId}`)
+          : this.mockService.fetchPlanMockAggregate(planId);
+        return request$.pipe(tap(data => logLoadTiming('plan backend response received', {
+          planId,
+          visits: data.visits.length,
+          traverses: data.traverses.length,
+        }, requestStartedAt)));
+      });
       const uid = this.authService.user()?.uid ?? null;
       const cached$ = from((async () => {
+        const cacheReadStartedAt = startLoadTimer();
+        logLoadTiming('plan cache read started', { planId });
         const [publicPkg, privatePkg] = await Promise.all([
           this.cache.readPlan(planId), uid ? this.cache.readPlanPrivate(planId, uid) : Promise.resolve(null)
         ]);
-        if (!publicPkg) return null;
+        if (!publicPkg) {
+          logLoadTiming('plan cache read finished', { planId, found: false }, cacheReadStartedAt);
+          return null;
+        }
         const role = this.authService.roleConfirmed() ? this.authService.confirmedRole() : null;
-        return this.mergePlanPrivate(publicPkg, role && role !== 'owner' && role !== 'member' ? null : privatePkg);
+        const merged = this.mergePlanPrivate(publicPkg, role && role !== 'owner' && role !== 'member' ? null : privatePkg);
+        this.planPackageSources.set(merged, 'cache');
+        logLoadTiming('plan cache read finished', {
+          planId,
+          found: true,
+          visits: merged.visits.length,
+          traverses: merged.traverses.length,
+          privateData: !!privatePkg,
+        }, cacheReadStartedAt);
+        return merged;
       })());
       const network$ = dataSource$.pipe(
         switchMap(data => this.roleConfirmed$.pipe(
           filter(Boolean), take(1), timeout({ first: 8000 }),
           switchMap(() => from((async () => {
             const role = this.authService.confirmedRole();
+            const cacheWriteStartedAt = startLoadTimer();
             await this.cache.writePlan(planId, data, { uid, role });
+            logLoadTiming('plan backend data cached', { planId }, cacheWriteStartedAt);
             if (role !== 'owner' && role !== 'member') {
               await this.cache.clearPlanPrivate(planId);
-              return { ...data, traverses: data.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined })) } as PlanDataPackage;
+              const publicData = { ...data, traverses: data.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined, includes_food: undefined, includes_activities: undefined })) } as PlanDataPackage;
+              this.planPackageSources.set(publicData, 'backend');
+              return publicData;
             }
+            this.planPackageSources.set(data, 'backend');
             return data;
           })()))
         )),
@@ -171,14 +201,36 @@ export class TripService {
       map(([trip, planData]) => {
         if (!trip || !planData) return null;
         const key = planData.plan.id;
+        const source = this.planPackageSources.get(planData) ?? 'unknown';
+        const constructionStartedAt = startLoadTimer();
         const previous = this.shownPlanPackages.get(key);
         const existing = this.shownPlans.get(key);
-        if (existing && previous && JSON.stringify(previous) === JSON.stringify(planData)) return existing;
+        if (existing && previous && JSON.stringify(previous) === JSON.stringify(planData)) {
+          logLoadTiming('plan objects reused', {
+            planId: key,
+            source,
+            visits: planData.visits.length,
+            traverses: planData.traverses.length,
+          }, constructionStartedAt);
+          return existing;
+        }
+        logLoadTiming('plan object construction started', {
+          planId: key,
+          source,
+          visits: planData.visits.length,
+          traverses: planData.traverses.length,
+        });
         const visits    = planData.visits.map(v => new Visit(v, this)); // resolves place from trip via `this`
         const traverses = planData.traverses.map(t => new Traverse(t, this));
         const plan = new Plan(planData.plan, visits, traverses, this);
         this.shownPlanPackages.set(key, planData);
         this.shownPlans.set(key, plan);
+        logLoadTiming('plan objects constructed', {
+          planId: key,
+          source,
+          visits: visits.length,
+          traverses: traverses.length,
+        }, constructionStartedAt);
         return plan;
       })
     ),
@@ -271,12 +323,12 @@ export class TripService {
     const planId = this.navigationService.planId();
     if (planId) {
       this.shownPlans.get(planId)?.traversesArray().forEach(t => {
-        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(null); t.includes_food.set(null); t.includes_activities.set(null);
       });
       const planData = this.shownPlanPackages.get(planId);
       if (planData) this.shownPlanPackages.set(planId, {
         ...planData,
-        traverses: planData.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined }))
+        traverses: planData.traverses.map(t => ({ ...t, cost: undefined, booked_days: undefined, rent_until: undefined, includes_accommodation: undefined, includes_food: undefined, includes_activities: undefined }))
       });
     }
   }
@@ -301,7 +353,7 @@ export class TripService {
         trip.routeBookings.set(new Map()); trip.members.set([]);
       }
       this.plan()?.traversesArray().forEach(t => {
-        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+        t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(null); t.includes_food.set(null); t.includes_activities.set(null);
       });
     }
     return data.trips.map(trip => ({
@@ -340,7 +392,7 @@ export class TripService {
           if (activePlanId) {
             void this.cache.clearPlanPrivate(activePlanId);
             this.plan()?.traversesArray().forEach(t => {
-              t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(false);
+              t.cost.set(null); t.booked_days.set(null); t.rent_until.set(null); t.includes_accommodation.set(null); t.includes_food.set(null); t.includes_activities.set(null);
             });
           }
           this.authService.confirmedRole.set(null); this.authService.hintRole.set(null);
@@ -355,31 +407,73 @@ export class TripService {
   loadTrip(tripId: string): Observable<Trip> {
     if (this.loadingTripId() === tripId) return EMPTY;
     this.loadingTripId.set(tripId);
+    logLoadTiming('trip load started', { tripId });
 
-    const dataSource$: Observable<TripDataPackage> = !environment.useMock
-      ? this.apiService.get<TripDataPackage>(`trips/${tripId}`)
-      : this.mockService.fetchTripMockAggregate(tripId);
+    const dataSource$: Observable<TripDataPackage> = defer(() => {
+      const requestStartedAt = startLoadTimer();
+      logLoadTiming('trip backend request started', { tripId });
+      const request$ = !environment.useMock
+        ? this.apiService.get<TripDataPackage>(`trips/${tripId}`)
+        : this.mockService.fetchTripMockAggregate(tripId);
+      return request$.pipe(tap(data => logLoadTiming('trip backend response received', {
+        tripId,
+        countries: data.countries.length,
+        places: data.places.length,
+        routes: data.routes.length,
+        activities: data.activities.length,
+        expenses: data.expenses?.length ?? 0,
+      }, requestStartedAt)));
+    });
 
     const uid = this.authService.user()?.uid ?? null;
     const cached$ = from((async () => {
+      const cacheReadStartedAt = startLoadTimer();
+      logLoadTiming('trip cache read started', { tripId });
       const [publicPkg, privateRecord] = await Promise.all([
         this.cache.readTrip(tripId),
         uid ? this.cache.readTripPrivate(tripId, uid) : Promise.resolve(null)
       ]);
-      if (!publicPkg) return null;
+      if (!publicPkg) {
+        logLoadTiming('trip cache read finished', { tripId, found: false }, cacheReadStartedAt);
+        return null;
+      }
       const confirmedRole = this.authService.roleConfirmed() ? this.authService.confirmedRole() : null;
       const allowedPrivate = confirmedRole && confirmedRole !== 'owner' && confirmedRole !== 'member' ? null : privateRecord;
       if (allowedPrivate) this.authService.hintRole.set(allowedPrivate.role);
       else this.authService.hintRole.set(null);
       const merged = { ...publicPkg, ...(allowedPrivate?.data ?? {}), expenses: allowedPrivate?.data.expenses ?? [], placeBookings: allowedPrivate?.data.placeBookings ?? [], routeBookings: allowedPrivate?.data.routeBookings ?? [], members: allowedPrivate?.data.members ?? [] } as TripDataPackage;
+      logLoadTiming('trip cache read finished', {
+        tripId,
+        found: true,
+        privateData: !!allowedPrivate,
+        places: merged.places.length,
+        routes: merged.routes.length,
+      }, cacheReadStartedAt);
       return merged;
     })()).pipe(
       map(pkg => {
         if (!pkg) return null;
         this.dataSource.set('cache'); this.synced.set(false); this.offline.set(false);
         this.shownTripPackages.set(tripId, pkg);
+        const constructionStartedAt = startLoadTimer();
+        logLoadTiming('cached trip object construction started', { tripId });
         const trip = this.buildTrip(pkg);
         this.shownTrips.set(tripId, trip);
+        logLoadTiming('cached trip objects constructed', {
+          tripId,
+          countries: pkg.countries.length,
+          places: pkg.places.length,
+          routes: pkg.routes.length,
+          activities: pkg.activities.length,
+          seasons: pkg.seasons.length,
+          countryNotes: pkg.countryNotes.length,
+          placeNotes: pkg.placeNotes.length,
+          routeNotes: pkg.routeNotes.length,
+          expenses: pkg.expenses?.length ?? 0,
+          placeBookings: pkg.placeBookings?.length ?? 0,
+          routeBookings: pkg.routeBookings?.length ?? 0,
+          members: pkg.members?.length ?? 0,
+        }, constructionStartedAt);
         return trip;
       }),
       filter((trip): trip is Trip => trip !== null)
@@ -389,7 +483,9 @@ export class TripService {
         filter(Boolean), take(1), timeout({ first: 8000 }),
         switchMap(() => from((async () => {
           const role = this.authService.confirmedRole();
+          const cacheWriteStartedAt = startLoadTimer();
           await this.cache.writeTrip(tripId, data, { uid, role });
+          logLoadTiming('trip backend data cached', { tripId }, cacheWriteStartedAt);
           if (role !== 'owner' && role !== 'member') {
             await this.cache.clearTripPrivate(tripId);
             this.authService.hintRole.set(null);
@@ -400,9 +496,32 @@ export class TripService {
           const publicChanged = !previous || JSON.stringify(splitPackage(previous).public) !== JSON.stringify(splitPackage(data).public);
           const privateChanged = !previous || JSON.stringify(splitPackage(previous).private) !== JSON.stringify(splitPackage(data).private);
           if (!trip || publicChanged || privateChanged) {
+            const constructionStartedAt = startLoadTimer();
+            logLoadTiming('backend trip object construction started', { tripId });
             trip = this.buildTrip(data);
             this.shownTrips.set(tripId, trip);
             this.shownTripPackages.set(tripId, data);
+            logLoadTiming('backend trip objects constructed', {
+              tripId,
+              countries: data.countries.length,
+              places: data.places.length,
+              routes: data.routes.length,
+              activities: data.activities.length,
+              seasons: data.seasons.length,
+              countryNotes: data.countryNotes.length,
+              placeNotes: data.placeNotes.length,
+              routeNotes: data.routeNotes.length,
+              expenses: data.expenses?.length ?? 0,
+              placeBookings: data.placeBookings?.length ?? 0,
+              routeBookings: data.routeBookings?.length ?? 0,
+              members: data.members?.length ?? 0,
+            }, constructionStartedAt);
+          } else {
+            logLoadTiming('backend trip objects reused', {
+              tripId,
+              places: data.places.length,
+              routes: data.routes.length,
+            });
           }
           this.synced.set(true); this.offline.set(false); this.dataSource.set('network');
           this.authService.tripSynced.set(true);
@@ -915,7 +1034,8 @@ export class TripService {
       route_id: routeId,
       plan_id: currentPlan.id,
       priority,
-      rent_until: null, includes_accommodation: false, cost: 0, booked_days: 0
+      rent_until: null, includes_accommodation: null, includes_food: null, includes_activities: null,
+      cost: 0, booked_days: 0
     };
 
     return this.persist(
@@ -939,12 +1059,18 @@ export class TripService {
   updateTraverse(id: string, updates: UpdateTraverse): Observable<ITraverse> {
     const traverse = this.plan()?.traverses().get(id);
     if (!traverse) return throwError(() => new Error(`Traverse ${id} not found`));
-    if (!hasChanges(traverse, updates)) return EMPTY;
+    const patch = { ...updates };
+    if (patch.rent_until) {
+      if (traverse.includes_accommodation() == null) patch.includes_accommodation = false;
+      if (traverse.includes_food() == null) patch.includes_food = false;
+      if (traverse.includes_activities() == null) patch.includes_activities = false;
+    }
+    if (!hasChanges(traverse, patch)) return EMPTY;
 
     return this.patchAndPersist<ITraverse, UpdateTraverse>(
       `traverses/${id}`,
-      updates,
-      () => traverse.update(updates)
+      patch,
+      () => traverse.update(patch)
     );
   }
 
@@ -1317,7 +1443,7 @@ export class TripService {
 
   // ── ROUTE BOOKINGS ────────────────────────────────────────────────────────
 
-  addRouteBooking(routeId: string): Observable<RouteBooking> {
+  addRouteBooking(routeId: string, inclusion?: { accommodation: number; food: number; activities: number }): Observable<RouteBooking> {
     const currentTrip = this.trip();
     if (!currentTrip || !currentTrip.routes().has(routeId)) {
       console.error('Cannot add route booking: Trip or Route missing.');
@@ -1327,7 +1453,7 @@ export class TripService {
     const payload: NewRouteBooking = {
       route_id: routeId, trip_id: currentTrip.id,
       departure_at: null, arrival_at: null, final_price: 1,
-      accommodation_pct: 0, food_pct: 0, activity_pct: 0,
+      accommodation_pct: inclusion?.accommodation ?? null, food_pct: inclusion?.food ?? null, activity_pct: inclusion?.activities ?? null,
       cancel_before: null, pay_by: null, is_tentative: false,
     };
 
@@ -1366,7 +1492,16 @@ export class TripService {
     const booking = this.trip()?.routeBookings().get(id);
     if (!booking) return throwError(() => new Error(`Route booking ${id} not found`));
     if (!hasChanges(booking, updates)) return EMPTY;
-
+    const shares = {
+      accommodation_pct: 'accommodation_pct' in updates ? updates.accommodation_pct! : booking.accommodation_pct(),
+      food_pct: 'food_pct' in updates ? updates.food_pct! : booking.food_pct(),
+      activity_pct: 'activity_pct' in updates ? updates.activity_pct! : booking.activity_pct(),
+    };
+    const values = Object.values(shares);
+    if (values.some(value => value !== null && (!Number.isFinite(value) || value < 0 || value > 100))) {
+      this.notifierService.notify('Route booking inclusion values must be between 0 and 100.', true);
+      return EMPTY;
+    }
     return this.patchAndPersist<IRouteBooking, UpdateRouteBooking>(
       `route_bookings/${id}`,
       updates,

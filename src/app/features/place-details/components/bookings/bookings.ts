@@ -8,11 +8,12 @@ import { Cost } from '../../../../components/ui2/cost/cost';
 import { CostBreakdown, AggregateCostBreakdown } from '../../../../models/cost';
 import { Expenses } from './expenses/expenses'
 import { PlaceBookings } from './place-bookings/place-bookings'
+import { CostColumnGroup } from '../../../../components/ui2/cost/cost-column-group';
 
 @Component({
   selector: 'app-bookings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, Cost, Expenses, PlaceBookings],
+  imports: [CommonModule, FormsModule, LucideAngularModule, Cost, Expenses, PlaceBookings, CostColumnGroup],
   templateUrl: './bookings.html',
   styleUrl: './bookings.css'
 })
@@ -57,13 +58,15 @@ export class Bookings {
 
   // ── Estimated costs (editable for daily, read-only for one-time) ──────
   estimatedCostMap = computed<Record<string, number>>(() => {
-    const p = this.place();
+    const estimated = this.visitsCostEstimated();
+    const oneTime = this.place().oneTimeCost().estimated;
+    const nights = this.totalNights();
     return {
-      accommodation: p.accommodation_cost() ?? 0,
-      food: p.food_cost() ?? 0,
-      miscellaneous: p.miscellaneous_cost() ?? 0,
-      activities: p.oneTimeCost().estimated.activities,
-      notes: p.oneTimeCost().estimated.miscellaneous
+      accommodation: estimated.accommodation / nights,
+      food: estimated.food / nights,
+      miscellaneous: estimated.miscellaneous / nights,
+      activities: estimated.activities + oneTime.activities,
+      notes: oneTime.miscellaneous
     }
   });
 
@@ -75,6 +78,17 @@ export class Bookings {
       }).subscribe();
     }
     // one-time costs are aggregated from activities/notes — not directly editable here
+  }
+
+  isBudgetFromTour(category: string): boolean {
+    if (category !== 'accommodation' && category !== 'food') return false;
+    const visits = this.place().visits().filter(visit => visit.inItinerary() && (visit.nights() ?? 0) > 0);
+    if (!visits.length) return false;
+    return visits.every(visit => visit.activeRentalSources().some(rental => {
+      const summary = rental.tourSummary();
+      return !!summary && summary.nights > 0 &&
+        (category === 'accommodation' ? summary.includesAccommodation : summary.includesFood);
+    }));
   }
 
   // ── Aggregates from visits ────────────────────────────────
@@ -101,29 +115,31 @@ export class Bookings {
   // ── Daily actual costs (per night average) ────────────────
 
   actualAccommodation = computed(() => {
-    const total = this.visitsCostActual().accommodation;
-    return total > 0 ? Math.round(total / this.totalNights()) : null;
+    const projected = this.visitsCostImpEst();
+    return projected.breakdown('accommodation').length ? projected.accommodation / this.totalNights() : null;
   });
 
   actualFood = computed(() => {
-    const total = this.visitsCostActual().food;
-    return total > 0 ? Math.round(total / this.totalNights()) : null;
+    const projected = this.visitsCostImpEst();
+    return projected.breakdown('food').length ? projected.food / this.totalNights() : null;
   });
 
   actualMiscellaneous = computed(() => {
-    const total = this.visitsCostActual().miscellaneous;
-    return total > 0 ? Math.round(total / this.totalNights()) : null;
+    const projected = this.visitsCostImpEst();
+    return projected.breakdown('miscellaneous').length ? projected.miscellaneous / this.totalNights() : null;
   });
 
   // ── One-time actual costs (totals) ────────────────────────
 
   actualActivities = computed(() => {
-    const total = this.place().oneTimeCost().actual.activities;
-    return total > 0 ? total : null;
+    const oneTime = this.place().oneTimeCost().improvedEstimate;
+    const visits = this.visitsCostImpEst();
+    const total = oneTime.activities + visits.activities;
+    return oneTime.breakdown('activities').length || visits.breakdown('activities').length ? total : null;
   });
 
   actualNotes = computed(() => {
-    const total = this.place().oneTimeCost().actual.miscellaneous;
+    const total = this.place().oneTimeCost().improvedEstimate.miscellaneous;
     return total > 0 ? total : null;
   });
 
@@ -142,14 +158,22 @@ export class Bookings {
     )
   );
 
+  visitsCostEstimated = computed(() =>
+    this.place().visits().reduce(
+      (total, v) => total.add(v.inItinerary() ? v.cost().estimated : CostBreakdown.empty()),
+      CostBreakdown.empty()
+    )
+  );
+
   breakdownMap = computed<Record<string, AggregateCostBreakdown[]>>(() => {
     const daily = this.visitsCostImpEst();
     const oneTime = this.place().oneTimeCost().improvedEstimate;
+    const activities = daily.add(oneTime);
     return {
       accommodation: daily.breakdown('accommodation'),
       food: daily.breakdown('food'),
       miscellaneous: daily.breakdown('miscellaneous'),
-      activities: oneTime.breakdown('activities'),
+      activities: activities.breakdown('activities'),
       notes: oneTime.breakdown('miscellaneous'),
     };
   });
@@ -157,11 +181,12 @@ export class Bookings {
   actualRatioMap = computed<Record<string, number | null>>(() => {
     const daily = this.visitsCostImpEst();
     const oneTime = this.place().oneTimeCost().improvedEstimate;
+    const activities = daily.add(oneTime);
     return {
       accommodation: daily.ratio('accommodation'),
       food: daily.ratio('food'),
       miscellaneous: daily.ratio('miscellaneous'),
-      activities: oneTime.ratio('activities'),
+      activities: activities.ratio('activities'),
       notes: oneTime.ratio('miscellaneous'),
     };
   });

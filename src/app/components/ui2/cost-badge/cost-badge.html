@@ -3,39 +3,17 @@
     class="cost-trigger"
     [class]="costStatus()"
     [class.stacked]="diffLayout() === 'stacked'"
+    [class.columns]="diffLayout() === 'columns'"
     [class.readonly]="readonly()"
     cdkOverlayOrigin
     #trigger="cdkOverlayOrigin"
     (click)="$event.stopPropagation(); toggle()">
 
-    <span class="value-wrap">
-      <span class="value">{{ displayValue() }}</span>
-      @if (estimatedCost() !== null) {
-        <span class="underline">
-          @if (underlineRatio() > 0) {
-            <span class="underline-solid" [style.width.%]="underlineRatio() * 100"></span>
-          }
-          @if (underlineRatio() < 1) {
-            <span class="underline-dotted" [style.width.%]="(1 - underlineRatio()) * 100"></span>
-          }
-        </span>
-      }
-    </span>
-
-    @if (diff() !== null && diff() !== 0) {
-      <div class="diff-wrap" [class.stacked]="diffLayout() === 'stacked'">
-        <lucide-icon
-          [name]="isOver() ? 'move-up' : 'move-down'"
-          [size]="14"
-          class="diff-arrow"
-          [class.over]="isOver()"
-          [class.under]="isUnder()">
-        </lucide-icon>
-        <span class="diff-amount" [class.over]="isOver()" [class.under]="isUnder()">
-          {{ diffDisplay() }}
-        </span>
-      </div>
-    }
+    <app-cost-figure [value]="displayNumber()" [diff]="diff() ?? undefined" [ratio]="underlineRatio()"
+      [decimals]="compact() ? decimalPlaces() : costDecimals"
+      [precision]="decimalPlaces() === 0 ? 'whole' : 'cents'"
+      [compact]="compact()" [compactDecimals]="compactDecimals()"
+      [compactThreshold]="compactThreshold()" [layout]="diffLayout()"></app-cost-figure>
   </div>
   
   @if (costStatus() === 'error' || costStatus() === 'overpaid' || costStatus() === 'underpaid') {
@@ -55,15 +33,21 @@
   (backdropClick)="close()"
   (detach)="close()">
   <app-cost-popup
+    [excludeEstimated]="excludeEstimated()"
     [estimatedCost]="estimatedCost()"
     [actualCost]="actualCost()"
     [expenses]="expenses()"
     [breakdown]="breakdown()"
     [breakdownTotalLabel]="breakdownTotalLabel()"
+    [budgetLabel]="budgetLabel()"
+    [budgetReadonly]="budgetReadonly()"
+    [budgetHint]="budgetHint()"
+    [diffLayout]="diffLayout()"
     [actualCostMode]="actualCostMode()"
     [actualReadonly]="actualReadonly()"
     [aggregate]="aggregate()"
-    [decimalPlaces]="decimalPlaces()"
+    [actualRatio]="actualRatio()"
+    [decimalPlaces]="costDecimals"
     [step]="step()"
     [min]="min()"
     (saveEstimated)="saveEstimated.emit($event)"

@@ -122,8 +122,12 @@
 }
 
 .country-row.cost-row {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  /* --cost-diff-col: 3.5rem; */
 }
+.country-row.cost-row .name { min-width: 0; overflow-wrap: anywhere; }
+.country-row.cost-row app-cost { min-width: 0; justify-self: end; }
 
 .country-row .name {
   font-size: 14px;

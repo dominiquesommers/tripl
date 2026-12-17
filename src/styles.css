@@ -175,3 +175,13 @@ body {
   overflow: visible !important;
   height: auto !important;
 }
+
+:root {
+  --sidebar-width: 445px;   /* .desktop-sidebar: left 15px + width 430px */
+  --sidebar-dur: 0.35s;
+  --sidebar-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --sidebar-dur: 0s; }
+}

@@ -4,15 +4,18 @@ import { FormsModule } from '@angular/forms';
 import { TripService } from '../../../../services/trip';
 import { LucideAngularModule } from 'lucide-angular';
 import { Cost } from '../../../../components/ui2/cost/cost';
-import { CostBreakdown, AggregateCostBreakdown } from '../../../../models/cost';
+import { AggregateCostBreakdown, CATEGORY_META, CostBreakdown } from '../../../../models/cost';
 import { Route, UpdateRoute, TourCostBasis } from '../../../../models/route';
 import { RouteBookings } from './route-bookings/route-bookings'
-import { ROUTE_COLORS, ROUTE_ICONS } from '../../../../components/map-handler/config/map-styles.config';
+import { ROUTE_ICONS } from '../../../../components/map-handler/config/map-styles.config';
+import { CostColumnGroup } from '../../../../components/ui2/cost/cost-column-group';
+
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 @Component({
   selector: 'app-bookings',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, RouteBookings, Cost],
+  imports: [CommonModule, FormsModule, LucideAngularModule, RouteBookings, Cost, CostColumnGroup],
   templateUrl: './bookings.html',
   styleUrl: './bookings.css'
 })
@@ -21,17 +24,48 @@ export class Bookings {
   route = input.required<Route>();
 
   updateRoute(route: Route, patch: UpdateRoute) {
+    console.log(patch);
     this.tripService.updateRoute(route.id, patch).subscribe();
   }
 
-  actualCost = computed(() => {
-    const traverses = this.route().traverses().filter(t => t.inItinerary());
-    const sum = traverses.reduce(
-      (total, t) => total.add(t.cost_().actual),
-      CostBreakdown.empty()
-    );
-    return sum.transport > 0 ? Math.round(sum.transport / traverses.length) : null;
+  // ── Regular legs ─────────────────────────────────────────────
+  // Legs of this route that are in the itinerary and not covered by a tour
+  // of the same route type. Amounts are full ticket prices (not the
+  // transport/accommodation/food split used for totals).
+
+  private regularSummaries = computed(() => this.route().traverses()
+    .map(t => t.regularSummary())
+    .filter((summary): summary is NonNullable<typeof summary> => summary !== null)
+  );
+
+  private regularTotals = computed(() => {
+    const legs = this.regularSummaries();
+    const booked = legs.filter(l => l.booked);
+    const estimated = legs.filter(l => !l.booked);
+    const sum = (items: typeof legs, pick: (l: (typeof legs)[number]) => number) =>
+      items.reduce((total, l) => total + pick(l), 0);
+    return {
+      count: legs.length,
+      days: sum(legs, l => l.days),
+      nights: sum(legs, l => l.nights),
+      bookedCount: booked.length,
+      estimatedCount: estimated.length,
+      actual: sum(legs, l => l.act),
+      projected: sum(legs, l => l.proj),
+      projectedBreakdown: legs.reduce((total, leg) => total.add(leg.projB), CostBreakdown.empty()),
+      bookedValue: sum(booked, l => l.proj),
+      estimatedValue: sum(estimated, l => l.proj),
+    };
   });
+
+  /** Average projected price per regular leg (booked legs at their real price, the rest at the estimate). */
+  regularProjectedCost = computed(() => {
+    const t = this.regularTotals();
+    return t.count > 0 ? t.projected / t.count : null;
+  });
+
+  // ── Tours ────────────────────────────────────────────────────
+  // Whole-tour amounts for tours that start on this route.
 
   private tourSummaries = computed(() => this.route().tourStarts()
     .map(tour => tour.tourSummary())
@@ -40,21 +74,27 @@ export class Bookings {
 
   private tourTotals = computed(() => this.tourSummaries().reduce((totals, summary) => ({
     days: totals.days + summary.days,
+    nights: totals.nights + summary.nights,
     count: totals.count + 1,
     actual: totals.actual + summary.act.total,
     projected: totals.projected + summary.proj.total,
     accommodation: totals.accommodation + summary.proj.accommodation,
-    transport: totals.transport + summary.proj.other,
-  }), { days: 0, count: 0, actual: 0, projected: 0, accommodation: 0, transport: 0 }));
+    breakdown: totals.breakdown.add(summary.proj),
+  }), { days: 0, nights: 0, count: 0, actual: 0, projected: 0, accommodation: 0, breakdown: CostBreakdown.empty() }));
 
-  tourActualCost = computed(() => {
+  /** Projected tour price per tour ('total' basis) or per tour day ('daily' basis). */
+  tourProjectedCost = computed(() => {
     const totals = this.tourTotals();
-    if (totals.count === 0 || totals.actual <= 0) return null;
+    if (totals.count === 0) return null;
     const denominator = this.route().estimated_cost_tour_basis() === 'total'
       ? totals.count
       : totals.days;
-    return denominator > 0 ? totals.actual / denominator : null;
+    return denominator > 0 ? totals.projected / denominator : null;
   });
+
+  hasTourAccommodation = computed(() => this.tourTotals().accommodation > 0);
+
+  // ── Display ──────────────────────────────────────────────────
 
   routeIcon = computed(() => ROUTE_ICONS[this.route().type() as keyof typeof ROUTE_ICONS]);
 
@@ -77,84 +117,55 @@ export class Bookings {
     }[this.route().type() as string] ?? 10;
   });
 
+  /** Share of the projection that is booked (solid underline). */
   actualRatioMap = computed<Record<string, number | null>>(() => {
+    const regular = this.regularTotals();
     const tour = this.tourTotals();
     return {
-      regular: 1,
+      regular: regular.projected > 0 ? regular.actual / regular.projected : null,
       tour: tour.projected > 0 ? tour.actual / tour.projected : null
     };
   });
 
+  /** Rows are totals across all legs/tours and sum to the projected total. */
   breakdownMap = computed<Record<string, AggregateCostBreakdown[]>>(() => {
+    const regular = this.regularTotals();
     const tour = this.tourTotals();
-    return {
-      regular: [],
-      tour: [
-        { icon: 'hotel', iconColor: '#5dade2', label: 'Accommodation', value: tour.accommodation },
-        { icon: 'car', iconColor: '#3887be', label: 'Transport', value: tour.transport },
-      ].filter(row => row.value !== 0)
-    };
+    const tourSummaries = this.tourSummaries();
+
+    const regularBudget = this.route().estimated_cost() ?? 0;
+    const regularRows: AggregateCostBreakdown[] = [
+      ...(regular.bookedCount > 0 ? [{
+        label: `Booked (${plural(regular.bookedCount, 'leg')})`, value: regular.bookedValue,
+        budget: regular.bookedCount * regularBudget,
+        diff: regular.bookedCount * regularBudget - regular.bookedValue,
+        ratio: 1,
+      }] : []),
+      ...(regular.estimatedCount > 0 ? [{
+        label: `Estimated (${plural(regular.estimatedCount, 'leg')})`, value: regular.estimatedValue,
+        budget: regular.estimatedValue, ratio: 0,
+      }] : []),
+    ];
+
+    const tourNights = tour.nights === 0 ? tour.days : tour.nights;
+    const tourRows = (['accommodation', 'food', 'activities', 'transport', 'miscellaneous'] as const).map(category => {
+      const budget = tourSummaries.reduce((sum, summary) => sum + summary.est[category], 0);
+      const value = tour.breakdown[category];
+      const actual = tourSummaries.reduce((sum, summary) => sum + summary.act[category], 0);
+      const nightsUnit = tour.nights === 0 ? 'day' : 'night';
+      const unit = category === 'transport' ? 'day' : nightsUnit;
+      const count = category === 'transport' ? tour.days : tourNights;
+      const label = `${category === 'accommodation' ? 'Accommodation' : category === 'activities' ? 'Activities' : category === 'miscellaneous' ? 'Miscellaneous' : category[0].toUpperCase() + category.slice(1)} (${plural(count, unit)})`;
+      const diff = budget - value;
+      const ratio = value === 0 ? (actual === 0 ? 1 : 0) : actual / value;
+      return { ...CATEGORY_META[category], label, value, budget, diff, ratio };
+    }).filter(row => row.value !== 0 || row.budget !== 0);
+
+    return { regular: regularRows, tour: tourRows };
   });
 
   setBasis(basis: TourCostBasis) {
     if (basis === this.route().estimated_cost_tour_basis()) return;
     this.updateRoute(this.route(), { estimated_cost_tour_basis: basis });
   }
-
-  // ── Aggregates from traverses ────────────────────────────────
-  // TODO
-
-  // Total planned nights across all visits to this place
-  // totalNights = computed(() =>
-  //   this.place().visits().reduce((sum, v) => sum + v.nights(), 0) || 1
-  // );
-  //
-  // // Sum of actual costs across all visits (each visit blends
-  // // real expenses for elapsed nights + estimates for remaining)
-  // visitsCostActual = computed(() =>
-  //   this.place().visits().reduce(
-  //     (total, v) => total.add(v.cost().actual),
-  //     CostBreakdown.empty()
-  //   )
-  // );
-  //
-  // // ── Daily actual costs (per night average) ────────────────
-  //
-  // actualAccommodation = computed(() => {
-  //   const total = this.visitsCostActual().accommodation;
-  //   return total > 0 ? Math.round(total / this.totalNights()) : null;
-  // });
-  //
-  // actualFood = computed(() => {
-  //   const total = this.visitsCostActual().food;
-  //   return total > 0 ? Math.round(total / this.totalNights()) : null;
-  // });
-  //
-  // actualMiscellaneous = computed(() => {
-  //   const total = this.visitsCostActual().miscellaneous;
-  //   return total > 0 ? Math.round(total / this.totalNights()) : null;
-  // });
-  //
-  // // ── One-time actual costs (totals) ────────────────────────
-  //
-  // actualActivities = computed(() => {
-  //   const total = this.place().oneTimeCost().actual.activities;
-  //   return total > 0 ? total : null;
-  // });
-  //
-  // actualNotes = computed(() => {
-  //   const total = this.place().oneTimeCost().actual.miscellaneous;
-  //   return total > 0 ? total : null;
-  // });
-  //
-  // getActualCost(id: string): number | null {
-  //   switch (id) {
-  //     case 'accommodation': return this.actualAccommodation();
-  //     case 'food':          return this.actualFood();
-  //     case 'miscellaneous': return this.actualMiscellaneous();
-  //     case 'activities':    return this.actualActivities();
-  //     case 'notes':         return this.actualNotes();
-  //     default:              return null;
-  //   }
-  // }
 }

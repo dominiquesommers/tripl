@@ -3,7 +3,7 @@ import { Season } from './season';
 import { TripService } from '../services/trip';
 import { signal, computed } from '@angular/core';
 import {LngLatLike} from 'mapbox-gl';
-import {CATEGORY_META, CostBreakdown, CostComparison} from './cost';
+import {assertCostComparisonBreakdowns, CATEGORY_META, CostBreakdown, CostComparison, oneTimeContributions} from './cost';
 import type {Activity} from './activity';
 import type {PlaceNote} from './place-note';
 
@@ -26,6 +26,24 @@ export interface IPlace {
 export type NewPlace = Omit<IPlace, 'id' | 'season_id' | 'in_plans'>;
 export type UpdatePlace = Partial<Pick<IPlace, 'name' | 'accommodation_cost' | 'food_cost' | 'miscellaneous_cost' | 'season_id'>>;
 
+/** How a one-time item (activity or note) contributes to the projected cost. */
+// type OneTimeKind = 'done' | 'planned' | 'skipped' | 'excluded';
+
+// const ONE_TIME_KINDS: { kind: OneTimeKind; label: string }[] = [
+//   { kind: 'done',     label: 'Done' },
+//   { kind: 'planned',  label: 'Still planned' },
+//   { kind: 'skipped',  label: 'Skipped' },
+//   { kind: 'excluded', label: 'Excluded' },
+// ];
+
+/** Status decides first; "done" is a refinement of "planned" only. */
+// function classifyOneTime(item: Activity | PlaceNote): OneTimeKind {
+//   const status = item.status();
+//   if (status === 'excluded') return 'excluded';
+//   if (status === 'skipped') return 'skipped';
+//   return item.isDone() ? 'done' : 'planned';
+// }
+
 
 export class Place {
   id!: string;
@@ -40,17 +58,19 @@ export class Place {
   readonly miscellaneous_cost = signal<number | null>(null);
   readonly in_plans = signal<string[]>([]);
 
-  readonly coordinates: LngLatLike = [this.lng, this.lat];
+  // Assigned in the constructor: a field initializer would run before lng/lat are set.
+  readonly coordinates!: LngLatLike;
+
   readonly visits = computed(() =>
     this.tripService.plan()?.visitsArray().filter(v => v.place_id === this.id) ?? []
   );
 
   readonly activities = computed(() =>
-    [...this.tripService.trip()?.activities().values() ?? []].filter(a => a.place_id === this.id) ?? []
+    [...this.tripService.trip()?.activities().values() ?? []].filter(a => a.place_id === this.id)
   );
 
   readonly notes = computed(() =>
-    [...this.tripService.trip()?.placeNotes().values() ?? []].filter(a => a.place_id === this.id) ?? []
+    [...this.tripService.trip()?.placeNotes().values() ?? []].filter(a => a.place_id === this.id)
   );
 
   readonly inItinerary = computed((): boolean => this.visits().some(v => v.inItinerary()));
@@ -71,41 +91,75 @@ export class Place {
       budgetedActivities.reduce((sum, activity) => sum + (activity.actual_cost() ?? 0), 0),
       budgetedNotes.reduce((sum, note) => sum + (note.actual_cost() ?? 0), 0)
     );
+
     let impEst = CostBreakdown.empty();
+    impEst = impEst
+      .add(oneTimeContributions(activities, 'activities'))
+      .add(oneTimeContributions(notes, 'miscellaneous', 'notes'));
 
-    const addStatusGroups = (items: (Activity | PlaceNote)[], category: 'activities' | 'miscellaneous') => {
-      const groups = [
-        { status: 'planned', kind: 'planned' as const, label: 'Still planned' },
-        { status: 'planned', kind: 'done' as const, label: 'Done', done: true },
-        { status: 'skipped', kind: 'skipped' as const, label: 'Skipped' },
-        { status: 'excluded', kind: 'excluded' as const, label: 'Excluded' },
-      ];
+    // const addStatusGroups = (items: (Activity | PlaceNote)[], category: 'activities' | 'miscellaneous') => {
+    //   for (const { kind, label } of ONE_TIME_KINDS) {
+    //     const matching = items.filter(item => classifyOneTime(item) === kind);
+    //     if (!matching.length) continue;
 
-      for (const group of groups) {
-        const matching = items.filter(item => group.done
-          ? item.isDone()
-          : item.status() === group.status && (group.status !== 'planned' || !item.isDone()));
-        if (!matching.length) continue;
+    //     const projected = matching.reduce((sum, item) => sum + item.projectedCost(), 0);
+    //     const estimated = matching.reduce((sum, item) => sum + (item.estimated_cost() ?? 0), 0);
 
-        const actualValue = matching.reduce((sum, item) => sum + item.projectedCost(), 0);
-        const estimatedValue = matching.reduce((sum, item) => sum + (item.estimated_cost() ?? 0), 0);
-        const skippedWithoutCost = group.status === 'skipped' && actualValue === 0;
-        const displayOnly = group.status === 'excluded' || skippedWithoutCost;
-        const value = skippedWithoutCost ? estimatedValue
-          : group.status === 'excluded' ? estimatedValue
-          : actualValue;
-        impEst = impEst.add(CostBreakdown.fromContribution({
-          category, kind: group.kind, group: group.status, label: group.label,
-          quantity: matching.length, unit: 'item', ...CATEGORY_META[category], value,
-          source: group.kind === 'done' || (group.status === 'skipped' && !skippedWithoutCost)
-            ? 'actual' : 'estimated',
-          counted: !displayOnly
-        }));
+    //     // Excluded items stay visible as muted estimates and do not count toward totals.
+    //     const displayOnly = kind === 'excluded';
+    //     if (displayOnly && estimated === 0) continue;
+
+    //     impEst = impEst.add(CostBreakdown.fromContribution({
+    //       category, kind, group: kind, label,
+    //       quantity: matching.length, unit: 'item',
+    //       ...CATEGORY_META[category],
+    //       value: displayOnly ? estimated : projected,
+    //       budget: displayOnly ? undefined : estimated,
+    //       source: kind === 'done' || (kind === 'skipped' && !displayOnly) ? 'actual' : 'estimated',
+    //       counted: !displayOnly
+    //     }));
+    //   }
+    // };
+
+    // addStatusGroups(activities, 'activities');
+    // addStatusGroups(notes, 'miscellaneous');
+
+    // Tour activity shares are attached to the place for display. We cannot
+    // identify which activity records a tour covers, so existing activity
+    // records remain untouched and are shown alongside the tour contribution.
+    let tourActivityEst = 0;
+    let tourActivityAct = 0;
+    let tourActivityProjected = 0;
+    let tourActivityNights = 0;
+    for (const visit of this.visits().filter(v => v.inItinerary())) {
+      const nights = visit.nights() ?? 0;
+      if (nights <= 0) continue;
+      for (const rental of visit.activeRentalSources()) {
+        const summary = rental.tourSummary();
+        if (!summary || summary.nights <= 0) continue;
+        const perNight = rental.perNight();
+        const e = perNight.est.activities * nights;
+        const a = perNight.act.activities * nights;
+        const p = perNight.proj.activities * nights;
+        if (e === 0 && a === 0 && p === 0) continue;   // nothing to show for this rental
+        tourActivityNights += nights;
+        tourActivityEst += e;
+        tourActivityAct += a;
+        tourActivityProjected += p;
       }
-    };
-
-    addStatusGroups(activities, 'activities');
-    addStatusGroups(notes, 'miscellaneous');
+    }
+    est.activities += tourActivityEst;
+    act.activities += tourActivityAct;
+    if (tourActivityAct !== 0 || tourActivityEst !== 0) impEst = impEst.add(CostBreakdown.fromContribution({
+      category: 'activities', kind: 'tour', group: 'tour-activities', label: 'Tour activities',
+      quantity: tourActivityNights, unit: 'night', ...CATEGORY_META.activities,
+      value: tourActivityAct, budget: tourActivityEst, source: 'actual'
+    }));
+    if (tourActivityProjected !== tourActivityAct) impEst = impEst.add(CostBreakdown.fromContribution({
+      category: 'activities', kind: 'tour', group: 'tour-activities', label: 'Tour activities',
+      quantity: 0, unit: 'night', ...CATEGORY_META.activities,
+      value: tourActivityProjected - tourActivityAct, budget: 0, source: 'estimated'
+    }));
 
     return new CostComparison(est, act, impEst);
   });
@@ -116,6 +170,7 @@ export class Place {
     this.visits().forEach(v => {
       total = total.add(v.cost());
     });
+    assertCostComparisonBreakdowns(total);
     return total;
   });
 
@@ -146,6 +201,7 @@ export class Place {
     this.trip_id = data.trip_id.toString();
     this.lng = data.lng;
     this.lat = data.lat;
+    (this as { coordinates: LngLatLike }).coordinates = [this.lng, this.lat];
     this.update(data);
   }
 
@@ -166,10 +222,6 @@ export class Place {
     if ('miscellaneous_cost' in data) this.miscellaneous_cost.set(data.miscellaneous_cost ?? null);
     if ('in_plans' in data) this.in_plans.set(data.in_plans ?? []);
   }
-
-  // get totalDailyCost(): number {
-  //   return this.accommodation_cost() + this.food_cost() + this.miscellaneous_cost();
-  // }
 
   getGoogleMapsLink(): string {
     return `https://www.google.com/maps?q=${this.lat},${this.lng}`;

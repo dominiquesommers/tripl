@@ -2,25 +2,34 @@
 
   <!-- ── Budget + Actual ─────────────────────────────────── -->
   <div class="totals">
-    @if (estimatedCost() !== null) {
+    @if (!excludeEstimated()) {
       <div class="row">
-        <span class="label">Budget</span>
-        <app-editable-badge
-          [value]="estimatedCost()"
-          [flat]="true"
-          [step]="step()"
-          [min]="min()"
-          [decimalPlaces]="decimalPlaces()"
-          [readonly]="readonly()"
-          prefix="€"
-          (save)="saveEstimated.emit($event)">
-        </app-editable-badge>
+        <div class="label-group">
+          <span class="label">{{ budgetLabel() }}</span>
+          @if (budgetHint()) { <span class="budget-hint">{{ budgetHint() }}</span> }
+        </div>
+        @if (budgetReadonly()) {
+          <app-cost-figure [value]="estimatedCost()"></app-cost-figure>
+        } @else {
+          <app-editable-badge
+            [value]="estimatedCost()"
+            [flat]="true"
+            [step]="step()"
+            [min]="min()"
+            [decimalPlaces]="costDecimals"
+            [readonly]="readonly()"
+            prefix="€"
+            (save)="saveEstimated.emit($event)">
+          </app-editable-badge>
+        }
       </div>
     }
 
+    @if (!aggregate()) {
     <div class="row">
       <div class="label-group">
-        <span class="label">{{ (isDerived() || estimatedCost() === null) ? 'Total' : 'Actual' }}</span>
+        <span class="label">{{ isDerived() || excludeEstimated() ? 'Total'
+                            : (aggregate() ? 'Projected' : 'Actual') }}</span>
       </div>
 
       @if (isDerived()) {
@@ -33,14 +42,16 @@
           [flat]="true"
           [step]="step()"
           [min]="min()"
-          [decimalPlaces]="decimalPlaces()"
+          [decimalPlaces]="costDecimals"
           [readonly]="actualReadonly()"
           prefix="€"
           (save)="saveActual.emit($event)">
         </app-editable-badge>
       }
     </div>
+    }
 
+    @if (!aggregate()) {
     <div class="remaining-wrapper" [class.expanded]="showRemainingRow()">
       <div class="remaining-inner">
         <button
@@ -64,6 +75,7 @@
         </button>
       </div>
     </div>
+    }
   </div>
 
   <!-- ── Payments ─────────────────────────────────────────── -->
@@ -80,7 +92,7 @@
 
       <div class="scroll-container">
         @if (expensesOrdered().length > 0) {
-          <div class="ledger-rows">
+          <div class="ledger-rows payment-rows">
             @for (exp of expensesOrdered(); track exp.id) {
               <div class="ledger-row">
 
@@ -103,7 +115,7 @@
                   [flat]="true"
                   [step]="1"
                   [min]="0"
-                  [decimalPlaces]="2"
+                  [decimalPlaces]="costDecimals"
                   [readonly]="actualReadonly()"
                   prefix="€"
                   (save)="updateExpenseAmount(exp, $event)">
@@ -126,7 +138,7 @@
       </div>
       <div class="scroll-container">
         <div class="ledger-rows" [class.without-icons]="!breakdownHasIcons()">
-          @for (breakdown of breakdown()!; track breakdown.label) {
+          @for (breakdown of displayBreakdown(); track breakdown.label) {
             <div class="ledger-row" [class.muted]="breakdown.muted">
               @if (breakdownHasIcons()) {
                 @if (breakdown.icon) {
@@ -136,28 +148,18 @@
                 }
               }
               <span class="breakdown-label">{{ breakdown.label }}</span>
-              <app-editable-badge
-                [value]="breakdown.value"
-                [readonly]="true"
-                [flat]="true"
-                [decimalPlaces]="0"
-                prefix="€">
-              </app-editable-badge>
+              <app-cost-figure [value]="breakdown.value" [diff]="breakdown.muted ? undefined : breakdown.diff"
+                [ratio]="breakdown.muted ? undefined : breakdown.ratio" [layout]="diffLayout()" precision="cents"></app-cost-figure>
             </div>
           }
-          @if (breakdownTotalLabel()) {
+          @if (hasBreakdownFooter()) {
             <div class="ledger-row breakdown-total" [class.with-icons]="breakdownHasIcons()">
               @if (breakdownHasIcons()) {
                 <span></span>
               }
-              <span class="breakdown-label">{{ breakdownTotalLabel() }}</span>
-              <app-editable-badge
-                [value]="breakdownTotal()"
-                [readonly]="true"
-                [flat]="true"
-                [decimalPlaces]="0"
-                prefix="€">
-              </app-editable-badge>
+              <span class="breakdown-label">{{ breakdownTotalLabel() ?? 'Total' }}</span>
+              <app-cost-figure [value]="breakdownTotal()" [diff]="breakdownTotalDiff()"
+                [ratio]="actualRatio()" [layout]="diffLayout()" precision="cents"></app-cost-figure>
             </div>
           }
         </div>

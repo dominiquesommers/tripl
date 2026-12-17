@@ -35,8 +35,10 @@ import {MAP_STYLES, INITIAL_CENTER, INITIAL_ZOOM, ROUTE_ICONS, ROUTE_COLORS} fro
 import { MapSearch } from '../map-search/map-search';
 import {RoutePopup} from '../route-popup/route-popup';
 import {NotificationService} from '../../services/notification';
+import { logLoadTiming, startLoadTimer } from '../../utils/load-timing';
 import { NavigationService } from '../../services/navigation';
 import { ActivatedRoute } from '@angular/router';
+import { readSidebarMotion } from '../../utils/sidebar-motion';
 
 
 @Component({
@@ -87,6 +89,7 @@ export class MapHandler implements OnInit, OnDestroy {
 
   private markers: Map<string, Marker> = new Map();
   private markerElementsById: Map<string, HTMLElement> = new Map();
+  private markerSyncSequence = 0;
 
   // readonly availableTypes: RouteType[] = Object.keys(ROUTE_ICONS) as RouteType[];
   readonly availableTypes: RouteType[] = [
@@ -174,14 +177,19 @@ export class MapHandler implements OnInit, OnDestroy {
   }
 
   private async initializeMap() {
+    const initializationStartedAt = startLoadTimer();
+    logLoadTiming('map initialization started');
     // The ESM entry keeps Mapbox's worker dependencies as real module chunks.
     // The UMD entry builds a Blob worker whose transformed helpers can be
     // missing from Angular's optimized bundle.
+    const mapModuleStartedAt = startLoadTimer();
     this.mapbox = await import('mapbox-gl/esm');
+    logLoadTiming('mapbox module loaded', {}, mapModuleStartedAt);
     const workerUrl = new URL('mapbox-gl/esm/worker.js', document.baseURI).toString();
     this.mapbox.setWorkerUrl(workerUrl);
     const initialStyle = this.computeInitialStyle();
 
+    const mapCreatedAt = startLoadTimer();
     const map = new this.mapbox.Map({
       container: this.mapContainer().nativeElement,
       accessToken: environment.mapboxToken,
@@ -192,8 +200,10 @@ export class MapHandler implements OnInit, OnDestroy {
       logoPosition: 'bottom-right',
       attributionControl: false
     });
+    logLoadTiming('map instance created', { style: initialStyle }, initializationStartedAt);
 
     map.on('load', () => {
+     logLoadTiming('map load event', { style: initialStyle }, mapCreatedAt);
      this.interactionManager = new MapInteractionManager(
        map, this.mapbox, this.tripService, this.uiService, this.notifierService, this.visitPopupEl, this.routePopupEl,
        this.placeTooltipEl, this.routeTooltipEl, this.selectorVisible, this.selectorPos, this.layersReady, this.injector
@@ -205,7 +215,11 @@ export class MapHandler implements OnInit, OnDestroy {
       console.error('Mapbox error:', event.error ?? event);
     });
 
+    let styleGeneration = 0;
     map.on('style.load', async () => {
+      styleGeneration++;
+      const styleStartedAt = startLoadTimer();
+      logLoadTiming('map style loaded', { style: initialStyle, styleGeneration }, mapCreatedAt);
       this.layersReady.set(false);
       if (!this.iconLoader) this.iconLoader = new IconLoader(map);
       if (!this.layerManager) {
@@ -216,12 +230,16 @@ export class MapHandler implements OnInit, OnDestroy {
         map, this.mapbox, this.tripService, this.uiService, this.notifierService, this.visitPopupEl, this.routePopupEl,
         this.placeTooltipEl, this.routeTooltipEl, this.selectorVisible, this.selectorPos, this.layersReady, this.injector
       );
+      const iconsStartedAt = startLoadTimer();
       await this.iconLoader.loadRouteIcons();
+      logLoadTiming('map route icons loaded', { styleGeneration }, iconsStartedAt);
       const currentData = untracked(() => this.tripService.trip()?.routesGeoJson());
       this.layerManager.initializeRouteLayers(currentData);
       this.interactionManager?.attachLayerListeners();
       this.layersReady.set(true);
       this.isMapVisible.set(true);
+      logLoadTiming('map layers ready', { styleGeneration }, styleStartedAt);
+      logLoadTiming('map initialization ready', { styleGeneration }, initializationStartedAt);
     });
 
     this.map.set(map);
@@ -278,7 +296,18 @@ export class MapHandler implements OnInit, OnDestroy {
       }
     } else {
       const leftPadding = this.uiService.sidePanelWidth();
-      map.easeTo({ padding: { left: leftPadding }, duration: 500 });
+      const { duration, easing } = readSidebarMotion();
+
+      if (duration === 0) {
+        map.jumpTo({ padding: { left: leftPadding } });   // reduced motion
+      } else {
+        map.easeTo({
+          padding: { left: leftPadding },
+          duration,
+          easing,
+          essential: true
+        });
+      }
     }
   }
 
@@ -396,6 +425,9 @@ export class MapHandler implements OnInit, OnDestroy {
   private updateMarkers(places: Place[], components: readonly PlaceMarker[]) {
     const map = this.map();
     if (!map || !this.interactionManager) return;
+    const syncStartedAt = startLoadTimer();
+    let added = 0;
+    let removed = 0;
     components.forEach((component) => {
       const el = (component as any).elementRef.nativeElement;
       const place = component.place();
@@ -410,6 +442,7 @@ export class MapHandler implements OnInit, OnDestroy {
         this.markers.set(placeId, newMarker);
         this.markerElementsById.set(placeId, el);
         component.setResources(this.interactionManager, newMarker);
+        added++;
       }
     });
     this.markers.forEach((marker, id) => {
@@ -417,8 +450,28 @@ export class MapHandler implements OnInit, OnDestroy {
         marker.remove();
         this.markers.delete(id);
         this.markerElementsById.delete(id);
+        removed++;
       }
     });
+
+    const syncId = ++this.markerSyncSequence;
+    const dataSource = this.tripService.dataSource();
+    logLoadTiming('map place markers reconciled', {
+      syncId,
+      dataSource,
+      componentCount: components.length,
+      placeCount: places.length,
+      markerCount: this.markers.size,
+      added,
+      removed,
+    }, syncStartedAt);
+    if (added || removed) {
+      map.once('render', () => logLoadTiming('map frame rendered after marker sync', {
+        syncId,
+        dataSource,
+        markerCount: this.markers.size,
+      }, syncStartedAt));
+    }
   }
 
   handleTypeSelection(type: RouteType) {

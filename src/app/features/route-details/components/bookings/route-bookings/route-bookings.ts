@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TripService } from '../../../../../services/trip';
 import { Route } from '../../../../../models/route';
+import { INCLUDED_PCT } from '../../../../../models/cost';
 import { RouteBooking, UpdateRouteBooking } from '../../../../../models/route-booking';
 import { FoodInclusion, FOOD_PCT } from '../../../../../models/route-booking';
 import { Expense, NewExpense, UpdateExpense } from '../../../../../models/expense';
@@ -126,9 +127,15 @@ export class RouteBookings {
 
   // ── Add booking immediately ───────────────────────────────
   addBooking() {
-    this.tripService.addRouteBooking(this.route().id).subscribe(b => {
+    const targetTraverse = this.targetTraverse();
+    const tourStart = targetTraverse?.rent_until() ? targetTraverse : null;
+    const inclusion = tourStart ? {
+      accommodation: tourStart.includesAccommodation() ? INCLUDED_PCT : 0,
+      food: tourStart.includesFood() ? INCLUDED_PCT : 0,
+      activities: tourStart.includesActivities() ? INCLUDED_PCT : 0,
+    } : undefined;
+    this.tripService.addRouteBooking(this.route().id, inclusion).subscribe(b => {
       if (!b) return;
-      const targetTraverse = this.targetTraverse();
       this.expandedId.set(b.id);
 
       if (targetTraverse) {
@@ -181,22 +188,34 @@ export class RouteBookings {
   }
 
   // ── Category inclusions ────────────────────────────────────────
-  readonly INCLUSION_PCT = {
-    accommodation: 25,
-    food:          25,
-    activity:      25,
-  };
+  private bookingIsTour(booking: RouteBooking): boolean {
+    const departure = booking.departure_at()?.slice(0, 10);
+    const arrival = booking.arrival_at()?.slice(0, 10);
+    if (!departure || !arrival) return false;
+    return this.route().traverses().some(traverse => {
+      if (!traverse.rent_until()) return false;
+      const start = traverse.entryDate()?.toISOString().slice(0, 10);
+      const end = traverse.rentUntilVisit()?.entryDate()?.toISOString().slice(0, 10);
+      return !!start && !!end && departure <= end && arrival >= start;
+    });
+  }
+
+  showAccommodationToggle(booking: RouteBooking): boolean {
+    if (this.bookingIsTour(booking)) return true;
+    const departure = booking.departure_at()?.slice(0, 10);
+    const arrival = booking.arrival_at()?.slice(0, 10);
+    if (!departure || !arrival) return false;
+    return this.route().traverses().some(traverse => {
+      if (traverse.rent_until() || !traverse.is_overnight()) return false;
+      const start = traverse.entryDate()?.toISOString().slice(0, 10);
+      const end = traverse.exitDate()?.toISOString().slice(0, 10);
+      return !!start && !!end && departure <= end && arrival >= start;
+    });
+  }
 
   toggleInclusion(booking: RouteBooking, field: 'accommodation_pct' | 'food_pct' | 'activity_pct') {
-    const current = booking[field === 'accommodation_pct'
-      ? 'accommodation_pct' : field === 'food_pct'
-      ? 'food_pct' : 'activity_pct']();
-    const defaultPct = field === 'food_pct'
-      ? this.INCLUSION_PCT.food
-      : field === 'accommodation_pct'
-      ? this.INCLUSION_PCT.accommodation
-      : this.INCLUSION_PCT.activity;
-    this.updateBooking(booking, { [field]: current > 0 ? 0 : defaultPct });
+    const current = booking[field]();
+    this.updateBooking(booking, { [field]: (current ?? 0) > 0 ? 0 : INCLUDED_PCT });
   }
 
   // foodOptions: { value: FoodInclusion; label: string }[] = [

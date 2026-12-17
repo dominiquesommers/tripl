@@ -1,4 +1,5 @@
 .cost-popup-view {
+  --cost-diff-col: auto;
   border-radius: 16px;
   width: 320px;
   max-height: 440px;
@@ -10,6 +11,7 @@
   box-shadow: 10px 0 30px rgba(0, 0, 0, 0.3) !important;
   backdrop-filter: blur(30px) saturate(120%) !important;
   -webkit-backdrop-filter: blur(30px) saturate(180%) !important;
+  padding-right: 12px;
 }
 
 /* ── Totals block ───────────────────────────────────────── */
@@ -48,9 +50,16 @@
 
 .label-group {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  /* align-items: center;
+  gap: 5px; */
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 5px;
+  min-width: 0;
 }
+.label-group .label { white-space: nowrap; }
+
+.budget-hint { color: rgba(255,255,255,.38); font-size: 10px; }
 
 .mode-toggle {
   background: none;
@@ -204,14 +213,18 @@
 
 .ledger-rows {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: baseline;
   --date-btn-width: stretch;
   gap: 4px;
 }
 
 .ledger-rows.without-icons {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.ledger-rows.payment-rows {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .ledger-row {
@@ -225,18 +238,29 @@
   transition: background 0.15s ease;
   font-size: 12px;
 }
-.ledger-row::after {
+
+.breakdown-label { min-width: 0; overflow-wrap: anywhere; }
+.ledger-row app-cost-figure {
+  grid-column: span 2;
+  justify-self: end;
+}
+.ledger-row app-cost-figure.columns {
+  display: grid;
+  grid-template-columns: subgrid;
+  justify-self: stretch;
+}
+/* .ledger-row::after {
   content: "";
   position: absolute;
   bottom: 0;
   left: 0px;
   right: 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-}
+} */
 
-.ledger-row:last-child::after {
+/* .ledger-row:last-child::after {
   display: none;
-}
+} */
 
 .details-input {
   background: transparent;
@@ -268,6 +292,7 @@
 
 .ledger-row.muted .breakdown-label,
 .ledger-row.muted app-editable-badge,
+.ledger-row.muted app-cost-figure,
 .ledger-row.muted .breakdown-icon {
   opacity: 0.45;
 }
@@ -275,16 +300,17 @@
 .ledger-row.breakdown-total {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: subgrid;
+  align-items: baseline;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   margin-top: 3px;
   padding-top: 5px;
   font-weight: 600;
 }
 
-.ledger-row.breakdown-total.with-icons {
+/* .ledger-row.breakdown-total.with-icons {
   grid-template-columns: auto minmax(0, 1fr) auto;
-}
+} */
 
 .delete-item { opacity: 0; padding: 2px; }
 .ledger-row:hover .delete-item { opacity: 1; }
