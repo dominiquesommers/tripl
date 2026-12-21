@@ -25,7 +25,9 @@ export type DatePickerMode = 'null' | 'date' | 'date-range' | 'datetime-range';
     '[class.mode-date]': "mode() === 'date'",
     '[class.mode-range]': "mode() === 'date-range'",
     '[class.mode-datetime]': "mode() === 'datetime-range'",
+    '[class.stacked]': 'isStacked()',
     '[class.same-day]': 'isCurrentRangeSameDay()',
+    '[class.no-year]': '!showYear()',
   },
   imports: [
     CommonModule,
@@ -49,6 +51,7 @@ export class DatePicker {
   mode          = input<DatePickerMode>('date');
   disabled      = input<boolean>(false);
   displayFormat = input<'short' | 'compact'>('compact');
+  showYear      = input<boolean>(false);
 
   // ─── Single date ──────────────────────────────────────────
   value       = input<Date | null>(null);
@@ -65,6 +68,7 @@ export class DatePicker {
   arrival         = input<Date | null>(null);
   departureChange = output<Date | null>();
   arrivalChange   = output<Date | null>();
+  stacked         = input<boolean>(false);
 
   // ─── FormControls for timepickers ─────────────────────────
   depTimeControl = new FormControl<Date | null>(null);
@@ -78,6 +82,14 @@ export class DatePicker {
   // ─── Display label ────────────────────────────────────────
 
   hasValue = computed(() => this.displayLabel() !== null);
+
+  isStacked = computed(() =>
+    this.stacked() &&
+    this.mode() === 'datetime-range' &&
+    !!this.departure() &&
+    !!this.arrival() &&
+    !this.isSameDay(this.departure(), this.arrival())
+  );
 
   // ─── UTC ↔ Material (local) boundary helpers ───────────────
   // Material (MatNativeDateModule) always builds/reads Date objects
@@ -111,11 +123,15 @@ export class DatePicker {
       const day = date.toLocaleDateString('en-EN', { weekday: 'short', timeZone: 'UTC' });
       const dd  = String(date.getUTCDate()).padStart(2, '0');
       const mm  = String(date.getUTCMonth() + 1).padStart(2, '0');
-      const yy  = String(date.getUTCFullYear()).slice(2);
-      const result = `${day} ${dd}-${mm}-'${yy}`;
-      return result;
+      const yy  = this.showYear() ? `-'${String(date.getUTCFullYear()).slice(2)}` : '';
+      return `${day} ${dd}-${mm}${yy}`;
     }
-    return date.toLocaleDateString('en-EN', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    return date.toLocaleDateString('en-EN', {
+      month: 'short',
+      day: 'numeric',
+      year: this.showYear() ? 'numeric' : undefined,
+      timeZone: 'UTC',
+    });
   }
 
   formatDatetime(date: Date): string {
@@ -174,7 +190,6 @@ export class DatePicker {
   }
 
   onRangeEndChange(date: Date | null) {
-    console.log(date);
     if (this.mode() === 'date-range') {
       this.endChange.emit(date ? this.toUTCMidnight(date) : null);
     } else {
@@ -189,7 +204,6 @@ export class DatePicker {
       if (dep && this.isSameDay(dep, utcDate) && utcDate.getTime() < dep.getTime()) {
         utcDate.setUTCHours(dep.getUTCHours(), dep.getUTCMinutes(), 0, 0);
       }
-      console.log('to UTC', utcDate.toUTCString());
       this.arrivalChange.emit(utcDate);
     }
   }

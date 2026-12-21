@@ -53,16 +53,33 @@
   --date-btn-width: 99px;
 }
 
+:host.no-year.mode-date .date-btn,
+:host.no-year.mode-range.same-day .date-btn {
+  --date-btn-width: 77px;
+}
+
 :host.mode-range:not(.same-day) .date-btn {
   --date-btn-width: 203px;
 }
 
-:host.mode-datetime.same-day .datetime-btn {
+:host.no-year.mode-range:not(.same-day) .date-btn {
+  --date-btn-width: 160px;
+}
+
+:host.mode-datetime.same-day .date-btn {
   --date-btn-width: 193px;
 }
 
-:host.mode-datetime:not(.same-day) .datetime-btn {
-  --date-btn-width: 265px;
+:host.no-year.mode-datetime.same-day .date-btn {
+  --date-btn-width: 164px;
+}
+
+:host.mode-datetime:not(.same-day):not(.stacked) .date-btn {
+  --date-btn-width: 280px;
+}
+
+:host.no-year.mode-datetime:not(.same-day):not(.stacked) .date-btn {
+  --date-btn-width: 238px;
 }
 
 .date-part {
@@ -376,4 +393,17 @@
 
 .time-editor:hover {
   background: rgba(96, 165, 250, 0.15);
+}
+
+/* ── Stacked datetime range ───────────────── */
+:host.stacked .datetime-display {
+  display: grid;
+  grid-template-columns: max-content max-content; /* date | time */
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 2px;
+}
+
+:host.stacked .arrow {
+  display: none;
 }
