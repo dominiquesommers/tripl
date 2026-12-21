@@ -29,6 +29,7 @@
                 [start]="toDate(booking.check_in())"
                 [end]="toDate(booking.check_out())"
                 displayFormat="compact"
+                [showYear]="false"
                 (startChange)="updateBooking(booking, { check_in: $event ? toISODate($event) : null })"
                 (endChange)="updateBooking(booking, { check_out: $event ? toISODate($event) : null })">
               </app-date-picker>

@@ -17,6 +17,7 @@
             <app-date-picker
               mode="date"
               displayFormat="compact"
+              [showYear]="false"
               [value]="toDate(exp.date())"
               (valueChange)="updateDate(exp, $event)">
             </app-date-picker>

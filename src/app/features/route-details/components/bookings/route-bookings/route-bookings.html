@@ -33,6 +33,7 @@
                 [departure]="toDatetime(booking.departure_at())"
                 [arrival]="toDatetime(booking.arrival_at())"
                 displayFormat="compact"
+                [showYear]="false"
                 (departureChange)="updateBooking(booking, { departure_at: $event ? toISODatetime($event) : null })"
                 (arrivalChange)="updateBooking(booking, { arrival_at: $event ? toISODatetime($event) : null })">
               </app-date-picker>
