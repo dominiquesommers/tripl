@@ -6,6 +6,7 @@ import { RouteBooking } from '../models/route-booking';
 
 // ── Warning types ─────────────────────────────────────────
 export type WarningSeverity = 'error' | 'warn' | 'info';
+export type WarningTab = 'bookings' | 'activities' | 'notes' | 'country';
 
 export interface Warning {
   id:       string;
@@ -16,6 +17,7 @@ export interface Warning {
   placeId?: string;
   routeId?: string;
   countryId?: string;
+  tab?: WarningTab;
 }
 
 // ── Thresholds ────────────────────────────────────────────
@@ -357,7 +359,7 @@ export class WarningsService {
       if (!lastExit) continue;
 
       const warning = this.openItemsWarning(country.name, lastExit, [], country.notes());
-      if (warning) warnings.push({ ...warning, id: `open-items-country-${country.id}`, countryId: country.id });
+      if (warning) warnings.push({ ...warning, id: `open-items-country-${country.id}`, countryId: country.id, tab: 'country' });
     }
 
     // ── Sort: errors first, then warns, then info ──────────
@@ -424,6 +426,7 @@ export class WarningsService {
       icon:     'list-todo',
       title:    'Past visit: items still planned',
       detail:   `${name} (left ${this.formatDate(this.toISODate(lastExit))}): ${parts} still planned, €${amount.toFixed(0)} in budget. Enter the actual cost or skip.`,
+      tab: openActivities.length ? 'activities' : 'notes',
     };
   }
 
