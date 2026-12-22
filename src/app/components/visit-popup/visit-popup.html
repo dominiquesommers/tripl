@@ -13,27 +13,19 @@
               @let activeRental = getActiveRentalForLeg(leg.traverse);
               @let activeRentalStart = activeRentalStartForLeg(leg.traverse);
               @let topTraverse = activeRentalStart ? activeRentalStart.previousTraverse() : leg.traverse.source.previousTraverse();
+              @if (topTraverse) {
+                <div class="spine-line active top-half" [class.top-quarter]="activeRentalStart && activeRentalStart !== leg.traverse.source" [class.dashed]="topTraverse.isTour()"
+                    [style.--line-color]="getRouteColor(topTraverse.route.type())"></div>
+              }
               @if (activeRentalStart && activeRentalStart !== leg.traverse.source) {
-                @if (topTraverse) {
-                  <div class="spine-line top-third dashed"
-                    [style.--dash-color]="getRouteColor(topTraverse.route.type())"
-                     [class.active]="!!leg"></div>
-                }
-                <div class="spine-line middle-third dashed"
-                     [style.--dash-color]="getRouteColor(activeRental!.route.type())"
-                     [class.active]="!!leg"></div>
-                <div class="spine-line bottom-third"
-                     [style.background-color]="getRouteColor(leg.traverse.route.type())"
-                     [class.active]="!!leg"></div>
+                <!-- Collapsed stretch of the tour, so always dashed -->
+                <div class="spine-line middle-third dashed active"
+                    [style.--line-color]="getRouteColor(activeRental!.route.type())"></div>
+                <div class="spine-line bottom-third active" [class.dashed]="leg.traverse.isTour()"
+                    [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
               } @else {
-                @if (topTraverse) {
-                  <div class="spine-line top-third dashed"
-                     [style.--dash-color]="getRouteColor(topTraverse.route.type())"
-                     [class.active]="!!leg"></div>
-                }
-                <div class="spine-line bottom-half"
-                     [style.background-color]="getRouteColor(leg.traverse.route.type())"
-                     [class.active]="!!leg"></div>
+                <div class="spine-line bottom-half active" [class.dashed]="leg.traverse.isTour()"
+                    [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
               }
 
               @if (activeRentalStart && activeRentalStart !== leg.traverse.source) {
@@ -112,16 +104,20 @@
           <!-- Left Column: Spine + MapPin -->
           <div class="spine-cell">
             <!-- Top Half Line: Only if previous leg exists -->
-            @if (previousLeg()) {
-              <div class="spine-line top-half"
+            @if (previousLeg(); as leg) {
+              <div class="spine-line top-half active" [class.dashed]="leg.traverse.isTour()"
+                [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
+              <!-- <div class="spine-line top-half"
                    [style.background-color]="getRouteColor(previousLeg()?.traverse?.route?.type())"
-                   [class.active]="!!previousLeg()"></div>
+                   [class.active]="!!previousLeg()"></div> -->
             }
             <!-- Bottom Half Line: Only if next leg exists -->
-            @if (nextLeg()) {
-              <div class="spine-line bottom-half"
+            @if (nextLeg(); as leg) {
+              <div class="spine-line bottom-half active" [class.dashed]="leg.traverse.isTour()"
+                [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
+              <!-- <div class="spine-line bottom-half"
                    [style.background-color]="getRouteColor(nextLeg()?.traverse?.route?.type())"
-                   [class.active]="!!nextLeg()"></div>
+                   [class.active]="!!nextLeg()"></div> -->
             }
 
             <div class="spine-center full-row-content">
@@ -243,25 +239,20 @@
               @let activeRentalEnd = activeRentalEndForLeg(leg.traverse);
               @let bottomTraverse = activeRentalEnd ? activeRentalEnd.nextTraverse() : leg.traverse.target.nextTraverse();
               @if (activeRentalEnd && activeRentalEnd !== leg.traverse.target) {
-                <div class="spine-line top-third"
-                     [style.background-color]="getRouteColor(leg.traverse.route.type())"
-                     [class.active]="!!leg"></div>
-                <div class="spine-line middle-third dashed"
-                     [style.--dash-color]="getRouteColor(activeRental!.route.type())"
-                     [class.active]="!!leg"></div>
+                <div class="spine-line top-third active" [class.dashed]="leg.traverse.isTour()"
+                    [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
+                <div class="spine-line middle-third dashed active"
+                    [style.--line-color]="getRouteColor(activeRental!.route.type())"></div>
                 @if (bottomTraverse) {
-                  <div class="spine-line bottom-third dashed"
-                     [style.--dash-color]="getRouteColor(bottomTraverse.route.type())"
-                     [class.active]="!!leg"></div>
+                  <div class="spine-line active bottom-half" [class.bottom-quarter]="activeRentalEnd && activeRentalEnd !== leg.traverse.target" [class.dashed]="bottomTraverse.isTour()"
+                    [style.--line-color]="getRouteColor(bottomTraverse.route.type())"></div>
                 }
               } @else {
-                <div class="spine-line top-half"
-                     [style.background-color]="getRouteColor(leg.traverse.route.type())"
-                     [class.active]="!!leg"></div>
+                <div class="spine-line top-half active" [class.dashed]="leg.traverse.isTour()"
+                  [style.--line-color]="getRouteColor(leg.traverse.route.type())"></div>
                 @if (bottomTraverse) {
-                  <div class="spine-line bottom-half dashed"
-                     [style.--dash-color]="getRouteColor(bottomTraverse.route.type())"
-                     [class.active]="!!leg"></div>
+                  <div class="spine-line bottom-half active" [class.dashed]="bottomTraverse.isTour()"
+                    [style.--line-color]="getRouteColor(bottomTraverse.route.type())"></div>
                 }
               }
 

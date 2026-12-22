@@ -52,7 +52,7 @@
 .spine-line {
   position: absolute;
   width: 2px;
-  background: rgba(255, 255, 255, 0.1);
+  background-color: var(--line-color, rgba(255, 255, 255, 0.1));
   left: 50%;
   transform: translateX(-50%);
   z-index: 1;
@@ -64,15 +64,16 @@
 .spine-line.top-third { top: 0; height: 33%; }
 .spine-line.middle-third { top: 33%; height: 34%; }
 .spine-line.bottom-third { bottom: 0; height: 33%; }
+.spine-line.top-quarter { top: 0; height: 25%; }
+.spine-line.middle-half { top: 25%; height: 50%; }
+.spine-line.bottom-quarter { bottom: 0; height: 25%; }
 .spine-line.dashed {
+  background-color: transparent;
   background-image: repeating-linear-gradient(
     to bottom,
-    var(--dash-color, currentColor) 0px,
-    var(--dash-color, currentColor) 4px,
-    transparent 4px,
-    transparent 8px
+    var(--line-color) 0 4px,
+    transparent 4px 8px
   );
-  background-color: transparent !important; /* let the gradient carry the color */
 }
 
 .spine-line.active {

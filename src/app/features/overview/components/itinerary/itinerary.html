@@ -15,7 +15,7 @@
     <section class="country-group">
       @if (!group.first) {
         <div class="header-rail"
-            [class.dashed]="isTour(group.entries[0].visit.previousTraverse())"
+            [class.dashed]="group.entries[0].visit.previousTraverse()?.isTour() || false"
             [style.--dash-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())"
             [style.background-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())">
         </div>
@@ -41,14 +41,14 @@
         <div class="itinerary-row visit-row" [class.layover]="entry.layover" #visitRow>
           <div class="spine-column">
             <div class="spine-line top-half"
-                [class.dashed]="isTour(entry.visit.previousTraverse())"
+                [class.dashed]="entry.visit.previousTraverse()?.isTour() || false"
                 [style.--dash-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
                 [style.background-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
                 [class.hidden]="entry.first">
             </div>
 
             <div class="spine-line bottom-half"
-                [class.dashed]="isTour(entry.visit.nextTraverse())"
+                [class.dashed]="entry.visit.nextTraverse()?.isTour() || false"
                 [style.--dash-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
                 [style.background-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
                 [class.hidden]="entry.last"></div>
@@ -109,7 +109,7 @@
           <div class="itinerary-row transit-row">
             <div class="spine-column">
                <div class="spine-line full"
-                  [class.dashed]="isTour(traverse)"
+                  [class.dashed]="traverse.isTour() || false"
                   [style.--dash-color]="getRouteColor(traverse.route.type())"
                   [style.background-color]="getRouteColor(traverse.route.type())"></div>
 

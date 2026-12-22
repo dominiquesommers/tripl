@@ -83,6 +83,10 @@ export class Traverse {
 
   readonly startsTour = computed(() => !!this.rent_until() && !this.rentUntilDangling());
 
+  readonly isTour = computed(() =>
+    this.activeRentalSources().some(rs => rs.route.type() === this.route.type())
+  );
+
   readonly rentUntilDangling = computed(() => {
     const rentUntil = this.rent_until();
     if (!rentUntil || !this.inItinerary()) return false;
