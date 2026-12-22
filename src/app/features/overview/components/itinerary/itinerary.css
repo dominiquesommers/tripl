@@ -66,6 +66,18 @@
   z-index: 1;
 }
 
+.spine-line.dashed,
+.header-rail.dashed {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--dash-color, currentColor) 0px,
+    var(--dash-color, currentColor) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+  background-color: transparent !important; /* let the gradient carry the color */
+}
+
 .itinerary-row {
   display: grid;
   grid-template-columns: 30px 1fr;

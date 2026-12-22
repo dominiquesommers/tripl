@@ -15,7 +15,9 @@
     <section class="country-group">
       @if (!group.first) {
         <div class="header-rail"
-              [style.background-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())">
+            [class.dashed]="isTour(group.entries[0].visit.previousTraverse())"
+            [style.--dash-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())"
+            [style.background-color]="getRouteColor(group.entries[0].visit.previousTraverse()?.route?.type())">
         </div>
       }
       <div class="country-header" [class.layover-only]="group.layoverOnly">
@@ -38,15 +40,18 @@
 
         <div class="itinerary-row visit-row" [class.layover]="entry.layover" #visitRow>
           <div class="spine-column">
-
             <div class="spine-line top-half"
-                 [style.background-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
-                 [class.hidden]="entry.first">
+                [class.dashed]="isTour(entry.visit.previousTraverse())"
+                [style.--dash-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
+                [style.background-color]="getRouteColor(entry.visit.previousTraverse()?.route?.type())"
+                [class.hidden]="entry.first">
             </div>
 
             <div class="spine-line bottom-half"
-                 [style.background-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
-                 [class.hidden]="entry.last"></div>
+                [class.dashed]="isTour(entry.visit.nextTraverse())"
+                [style.--dash-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
+                [style.background-color]="getRouteColor(entry.visit.nextTraverse()?.route?.type())"
+                [class.hidden]="entry.last"></div>
 
             <div class="spine-node-anchor">
               @if (!authService.isPublicMode()) {
@@ -103,7 +108,10 @@
         @if (entry.visit.nextTraverse(); as traverse) {
           <div class="itinerary-row transit-row">
             <div class="spine-column">
-              <div class="spine-line full" [style.background-color]="getRouteColor(traverse.route.type())"></div>
+               <div class="spine-line full"
+                  [class.dashed]="isTour(traverse)"
+                  [style.--dash-color]="getRouteColor(traverse.route.type())"
+                  [style.background-color]="getRouteColor(traverse.route.type())"></div>
 
               <div class="spine-node-container">
                 <div class="transport-icon-badge"
