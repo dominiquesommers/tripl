@@ -44,6 +44,11 @@ export type ExpenseOwnerType =
   | 'route_booking'
   | 'place';
 
+type CostFields = {
+  estimated_cost?: number | null;
+  actual_cost?: number | null;
+};
+
 @Injectable({ providedIn: 'root' })
 export class TripService {
   router = inject(Router);
@@ -1109,12 +1114,14 @@ export class TripService {
   updateActivity(id: string, updates: UpdateActivity): Observable<IActivity> {
     const activity = this.trip()?.activities().get(id);
     if (!activity) return throwError(() => new Error(`Activity ${id} not found`));
-    if (!hasChanges(activity, updates)) return EMPTY;
+
+    const normalized = this.normalizeCosts(updates);
+    if (!hasChanges(activity, normalized)) return EMPTY;
 
     return this.patchAndPersist<IActivity, UpdateActivity>(
       `activities/${id}`,
-      updates,
-      () => activity.update(updates)
+      normalized,
+      () => activity.update(normalized)
     );
   }
 
@@ -1167,12 +1174,13 @@ export class TripService {
   updatePlaceNote(id: string, updates: UpdatePlaceNote): Observable<IPlaceNote> {
     const placeNote = this.trip()?.placeNotes().get(id);
     if (!placeNote) return throwError(() => new Error(`Place note ${id} not found`));
-    if (!hasChanges(placeNote, updates)) return EMPTY;
+    const normalized = this.normalizeCosts(updates);
+    if (!hasChanges(placeNote, normalized)) return EMPTY;
 
     return this.patchAndPersist<IPlaceNote, UpdatePlaceNote>(
       `place_notes/${id}`,
-      updates,
-      () => placeNote.update(updates)
+      normalized,
+      () => placeNote.update(normalized)
     );
   }
 
@@ -1225,12 +1233,13 @@ export class TripService {
   updateCountryNote(id: string, updates: UpdateCountryNote): Observable<ICountryNote> {
     const countryNote = this.trip()?.countryNotes().get(id);
     if (!countryNote) return throwError(() => new Error(`Country note ${id} not found`));
-    if (!hasChanges(countryNote, updates)) return EMPTY;
+    const normalized = this.normalizeCosts(updates);
+    if (!hasChanges(countryNote, normalized)) return EMPTY;
 
     return this.patchAndPersist<ICountryNote, UpdateCountryNote>(
       `country_notes/${id}`,
-      updates,
-      () => countryNote.update(updates)
+      normalized,
+      () => countryNote.update(normalized)
     );
   }
 
@@ -1536,6 +1545,13 @@ export class TripService {
   }
 
   // ── PRIVATE HELPERS ───────────────────────────────────────────────────────
+
+  private normalizeCosts<T extends CostFields>(updates: T): T {
+    const result = { ...updates };
+    if (result.estimated_cost === null) result.estimated_cost = 0;
+    if (result.actual_cost === null) result.actual_cost = 0;
+    return result;
+  }
 
   private patchAndPersist<T, U>(
     endpoint: string,

@@ -257,6 +257,19 @@ export class UiService {
     this.requestedTab.set(routeTab);
   }
 
+  /** Selects the latest visit that has started, or the first one if none has. */
+  selectCountry(countryId: string): boolean {
+    const visits = this.tripService.plan()?.itinerary()
+      .filter(v => v.place.country.id === countryId && v.entryDate()) ?? [];
+    const now = Date.now();
+    const visit = visits.filter(v => v.entryDate()!.getTime() <= now).at(-1) ?? visits[0];
+    if (!visit) return false;
+
+    this.triggerFlyTo({ center: [visit.place.lng, visit.place.lat] });
+    this.selectVisit(visit.id);
+    return true;
+  }
+
   clearSelection(event?: Event) {
     if (event) event.stopPropagation();
     this.selectedVisitId.set(null);

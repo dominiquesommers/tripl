@@ -121,6 +121,20 @@
   font-weight: 600;
 }
 
+.country-row .name-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.country-row.clickable { cursor: pointer; transition: background 0.15s ease; }
+.country-row.clickable:hover:not(:has(app-cost:hover)) { background: rgba(255, 255, 255, 0.06); }
+.country-row.clickable app-cost { cursor: default; }
+
 .country-row.cost-row {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;

@@ -34,12 +34,7 @@ export class Warnings {
         this.uiService.selectRoute(route.id);
       }
     } else if (warning.countryId) {
-      // open the most recently left visit in this country
-      const visit = [...trip.countries().get(warning.countryId)?.visits() ?? []]
-        .sort((a, b) => (b.exitDate()?.getTime() ?? 0) - (a.exitDate()?.getTime() ?? 0))[0];
-      if (!visit) return;
-      this.uiService.triggerFlyTo({center: [visit.place.lng, visit.place.lat]});
-      this.uiService.selectVisit(visit.id);
+      if (!this.uiService.selectCountry(warning.countryId)) return;
     } else {
       return;
     }

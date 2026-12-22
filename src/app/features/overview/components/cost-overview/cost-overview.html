@@ -22,28 +22,7 @@
               [diffLayout]="'columns'"
               [decimalPlaces]="0">
             </app-cost>
-            <!-- <app-cost
-              [estimatedCost]="total2().estimated.total"
-              [actualCost]="total2().improvedEstimate.total"
-              [readonly]="true"
-              [aggregate]="true"
-              [breakdown]="totalBreakdown()"
-              [diffLayout]="'columns'"
-              [decimalPlaces]="0">
-            </app-cost> -->
           </div>
-          <!-- <div class="country-row cost-row">
-            <span class="name">To date</span>
-            <app-cost
-              [estimatedCost]="toDate().estimated.total"
-              [actualCost]="toDate().improvedEstimate.total"
-              [readonly]="true"
-              [aggregate]="true"
-              [breakdown]="toDateBreakdown()"
-              [diffLayout]="'columns'"
-              [decimalPlaces]="0">
-            </app-cost>
-          </div> -->
         </div>
       </div>
     </div>
@@ -138,10 +117,9 @@
 
       <div class="table-body">
         @for (entry of costService.overview(); track entry.id) {
-        <!-- @for (country of visitedCountries(); track country.id) { -->
           <div class="country-group">
-            <div class="country-row cost-row">
-              <span class="name">{{ entry.name }}</span>
+            <div class="country-row cost-row clickable" (click)="openCountry(entry.id, $event)">
+              <button type="button" class="name name-btn">{{ entry.name }}</button>
               <app-cost
                 [estimatedCost]="entry.budget"
                 [actualCost]="entry.value"
@@ -154,15 +132,6 @@
                 [diffLayout]="'columns'"
                 [decimalPlaces]="0">
               </app-cost>
-              <!-- <app-cost
-                [estimatedCost]="country.cost().estimated.total"
-                [actualCost]="country.cost().improvedEstimate.total"
-                [readonly]="true"
-                [aggregate]="true"
-                [breakdown]="countryBreakdown(country)"
-                [diffLayout]="'columns'"
-                [decimalPlaces]="0">
-              </app-cost> -->
             </div>
           </div>
         }

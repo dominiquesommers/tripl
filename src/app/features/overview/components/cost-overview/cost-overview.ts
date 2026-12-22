@@ -6,6 +6,7 @@ import 'chartjs-adapter-date-fns';
 import { ChartModal } from './chart-modal';
 import {TripService} from '../../../../services/trip';
 import {CostService} from '../../../../services/cost';
+import {UiService} from '../../../../services/ui';
 import {CurrencyPipe} from '@angular/common';
 import {Country} from '../../../../models/country';
 import {LucideAngularModule} from 'lucide-angular';
@@ -180,6 +181,7 @@ const OVER_BUDGET_FILL   = 'rgba(239, 68, 68, 0.15)';
 export class CostOverview {
   tripService = inject(TripService);
   costService = inject(CostService);
+  private uiService = inject(UiService);
 
   private dialog = inject(Dialog);
   private elementRef = inject(ElementRef);
@@ -210,6 +212,11 @@ export class CostOverview {
     transport: '#BB8FCE',
     miscellaneous: '#F8C471'
   };
+
+  openCountry(countryId: string, event: Event): void {
+    if ((event.target as HTMLElement).closest('app-cost')) return;
+    if (this.uiService.selectCountry(countryId)) this.uiService.requestTab('country');
+  }
 
   // private breakdownFor(cost: CostComparison): AggregateCostBreakdown[] {
   //   // Prefer actual category values once real spend exists, else fall back to estimate.
