@@ -15,12 +15,18 @@ export interface Warning {
   detail:   string;
   placeId?: string;
   routeId?: string;
+  countryId?: string;
 }
 
 // ── Thresholds ────────────────────────────────────────────
 const DEADLINE_WARN_DAYS = 7;   // warn N days before cancel/pay deadline
 const UPCOMING_DAYS      = 90;  // only warn for bookings within N days
 
+type Plannable = {
+  status(): string;
+  estimated_cost(): number | null | undefined;
+  actual_cost(): number | null | undefined;
+};
 
 @Injectable({ providedIn: 'root' })
 export class WarningsService {
@@ -46,7 +52,7 @@ export class WarningsService {
       if (!b.cancel_before()) continue;
       const cancelDate = new Date(b.cancel_before()! + 'T00:00:00Z');
       const daysUntil  = this.daysBetween(today, cancelDate);
-      if (daysUntil < 0) continue; // already passed
+      if (daysUntil < 0 || b.is_tentative()) continue; // already passed
       if (daysUntil <= DEADLINE_WARN_DAYS) {
         const placeId = 'place_id' in b ? b.place_id : undefined;
         const routeId = 'route_id' in b ? b.route_id : undefined;
@@ -310,7 +316,7 @@ export class WarningsService {
         ];
 
         allExpenses.forEach(expense => {
-          if (!expense.date) return;
+          if (!expense.date()) return;
           const expenseDate = new Date(expense.date()! + 'T00:00:00Z');
 
           // Check if the expense date falls within ANY of the place's visit date intervals
@@ -336,6 +342,23 @@ export class WarningsService {
         });
       }
     });
+
+    // ── 8. Still-planned items for places/countries already left ──
+    for (const place of trip.placesArray()) {
+      const lastExit = this.pastLastExit(place.visits(), today);
+      if (!lastExit) continue;
+
+      const warning = this.openItemsWarning(place.name(), lastExit, place.activities(), place.notes());
+      if (warning) warnings.push({ ...warning, id: `open-items-place-${place.id}`, placeId: place.id });
+    }
+
+    for (const country of trip.countries().values()) {
+      const lastExit = this.pastLastExit(country.visits(), today);
+      if (!lastExit) continue;
+
+      const warning = this.openItemsWarning(country.name, lastExit, [], country.notes());
+      if (warning) warnings.push({ ...warning, id: `open-items-country-${country.id}`, countryId: country.id });
+    }
 
     // ── Sort: errors first, then warns, then info ──────────
     const order: Record<WarningSeverity, number> = { error: 0, warn: 1, info: 2 };
@@ -364,6 +387,44 @@ export class WarningsService {
 
   private daysBetween(from: Date, to: Date): number {
     return Math.round((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24));
+  }
+
+  private pastLastExit(
+    visits: { exitDate(): Date | null | undefined }[],
+    today: Date
+  ): Date | null {
+    const exits = visits.map(v => v.exitDate()?.getTime()).filter((t): t is number => t != null);
+    if (!exits.length) return null; // never visited or undated
+    const last = Math.max(...exits);
+    return last < today.getTime() ? new Date(last) : null;
+  }
+
+  private openItemsWarning(
+    name: string,
+    lastExit: Date,
+    activities: Plannable[],
+    notes: Plannable[]
+  ): Omit<Warning, 'id'> | null {
+    const isOpen = (i: Plannable) =>
+      i.status() === 'planned' && i.actual_cost() == null && (i.estimated_cost() ?? 0) > 0;
+
+    const openActivities = activities.filter(isOpen);
+    const openNotes      = notes.filter(isOpen);
+    const open           = [...openActivities, ...openNotes];
+    if (!open.length) return null;
+
+    const amount = open.reduce((sum, i) => sum + (i.estimated_cost() ?? 0), 0);
+    const parts = [
+      openActivities.length && `${openActivities.length} ${openActivities.length === 1 ? 'activity' : 'activities'}`,
+      openNotes.length && `${openNotes.length} ${openNotes.length === 1 ? 'note' : 'notes'}`,
+    ].filter(Boolean).join(', ');
+
+    return {
+      severity: 'warn',
+      icon:     'list-todo',
+      title:    'Past visit: items still planned',
+      detail:   `${name} (left ${this.formatDate(this.toISODate(lastExit))}): ${parts} still planned, €${amount.toFixed(0)} in budget. Enter the actual cost or skip.`,
+    };
   }
 
   private formatDate(iso: string): string {
