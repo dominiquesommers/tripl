@@ -85,8 +85,9 @@
 
 <div class="notes-container">
   <h3 class="section-title">Notes</h3>
-  @for (note of notes(); track note.id) {
-    <div class="note-item"
+  @for (note of displayed(); track note.id) {
+    <div #card class="note-item"
+      [attr.data-id]="note.id"
      [class.excluded]="authService.canEdit() && note.status() === 'excluded'"
      [class.skipped]="authService.canEdit() && note.status() === 'skipped'"
      [class.done]="authService.canEdit() && note.isDone()">

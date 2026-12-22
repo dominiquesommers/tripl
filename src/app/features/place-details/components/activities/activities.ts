@@ -1,4 +1,5 @@
-import {Component, inject, input, computed, signal, untracked, effect} from '@angular/core';
+import {Component, inject, input, computed, signal, untracked, effect,
+        viewChildren, ElementRef, Injector, afterNextRender} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
@@ -28,6 +29,10 @@ export class Activities {
   authService = inject(AuthService);
   notificationService = inject(NotificationService);
 
+  private injector = inject(Injector);
+  private cards = viewChildren<ElementRef<HTMLElement>>('card');
+  private scrollToId: string | null = null;
+
   // Track which activity description has focus for the URL parser
   isAdding = signal(false);
 
@@ -45,6 +50,8 @@ export class Activities {
     );
   });
 
+  displayed = signal<Activity[]>([]);
+
   constructor() {
     effect(() => {
       const place = this.place();
@@ -55,6 +62,15 @@ export class Activities {
           this.tripService.fetchActivityDescriptions(place.id).subscribe();
         });
       }
+    });
+
+    effect(() => {
+      const next = this.activities();
+      untracked(() => {
+        const before = this.measure();   // DOM still has the old order
+        this.displayed.set(next);
+        afterNextRender(() => this.playMove(before), { injector: this.injector });
+      });
     });
   }
 
@@ -97,6 +113,7 @@ export class Activities {
   }
 
   updateActivity(activity: Activity, changes: UpdateActivity, checkExpenses: boolean = true) {
+    if ('status' in changes || 'actual_cost' in changes) this.scrollToId = activity.id;
     if (checkExpenses && 'actual_cost' in changes && changes.actual_cost === null) {
       this.removeActual(activity);
       return;
@@ -168,6 +185,7 @@ export class Activities {
   }
 
   addExpense(activity: Activity, expense: NewExpense) {
+    this.scrollToId = activity.id;
     this.tripService.addExpense({
       ...expense,
       activity_id: activity.id,
@@ -183,5 +201,40 @@ export class Activities {
   deleteExpense(id: string) {
     const expense = this.tripService.trip()?.expenses().get(id);
     if (expense) this.tripService.removeExpense(expense).subscribe();
+  }
+  
+  private measure() {
+    return new Map(this.cards().map(({ nativeElement: el }) =>
+      [el.dataset['id']!, el.getBoundingClientRect().top]));
+  }
+
+  private playMove(before: Map<string, number>) {
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Read all new positions first, before any scrolling or animating
+    const after = this.measure();
+
+    for (const { nativeElement: el } of this.cards()) {
+      const id = el.dataset['id']!;
+      const oldTop = before.get(id);
+      if (oldTop === undefined) continue;          // newly added card
+      const dy = oldTop - after.get(id)!;
+      if (!dy) continue;
+
+      const isTarget = id === this.scrollToId;
+      if (isTarget) {
+        this.scrollToId = null;
+        // Must happen before animate(), so it targets the final position
+        el.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+      }
+
+      if (reduceMotion) continue;
+      el.animate(
+        [
+          { transform: `translateY(${dy}px)`, zIndex: isTarget ? 2 : 1 },
+          { transform: 'translateY(0)', zIndex: isTarget ? 2 : 1 },
+        ],
+        { duration: 350, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
+      );
+    }
   }
 }

@@ -1,10 +1,11 @@
 <div class="activities-container">
 <!--  <h3 class="section-title">Activities</h3>-->
-  @for (act of activities(); track act.id) {
-    <div class="activity-item"
-     [class.excluded]="authService.canEdit() && act.status() === 'excluded'"
-     [class.skipped]="authService.canEdit() && act.status() === 'skipped'"
-     [class.done]="authService.canEdit() &&act.isDone()">
+  @for (act of displayed(); track act.id) {
+    <div #card class="activity-item"
+      [attr.data-id]="act.id"
+      [class.excluded]="authService.canEdit() && act.status() === 'excluded'"
+      [class.skipped]="authService.canEdit() && act.status() === 'skipped'"
+      [class.done]="authService.canEdit() &&act.isDone()">
 
       <div class="activity-actions-top">
         @if (authService.canEdit()) {

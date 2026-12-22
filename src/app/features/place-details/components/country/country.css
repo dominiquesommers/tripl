@@ -3,6 +3,7 @@
   flex-direction: column;
   gap: 12px;
   padding-top: 16px;
+  overflow-anchor: none;
 }
 
 .cost-container {
@@ -139,18 +140,6 @@ app-cost-badge {
   padding: 2px 8px;
   border-radius: 4px;
 }
-
-/*.description-box textarea {*/
-/*  width: 100%;*/
-/*  min-height: 60px;*/
-/*  background: rgba(0, 0, 0, 0.2);*/
-/*  border: 1px solid rgba(255, 255, 255, 0.1);*/
-/*  color: #fff;*/
-/*  border-radius: 6px;*/
-/*  padding: 8px;*/
-/*  font-size: 13px;*/
-/*  resize: vertical;*/
-/*}*/
 
 .display-text {
   /*min-height: 40px;*/
@@ -348,6 +337,7 @@ textarea {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   transition: background 0.2s ease;
+  scroll-margin-block: 16px;
 }
 
 .note-item.done {
@@ -541,11 +531,6 @@ textarea {
   letter-spacing: 0.05em;
   margin-top: 4px;
 }
-
-/*.notes-container {*/
-/*  border-top: 1px solid rgba(255, 255, 255, 0.08);*/
-/*  padding-top: 20px;*/
-/*}*/
 
 /* ── Shared grid shell ──────────────────────────────────── */
 .costs-grid {

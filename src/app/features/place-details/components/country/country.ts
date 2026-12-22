@@ -1,4 +1,5 @@
-import {Component, inject, input, computed, signal, untracked, effect} from '@angular/core';
+import {Component, inject, input, computed, signal, untracked, effect,
+  viewChildren, ElementRef, Injector, afterNextRender} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
@@ -28,6 +29,10 @@ export class Country {
   tripService = inject(TripService);
   authService = inject(AuthService);
   notificationService = inject(NotificationService);
+
+  private injector = inject(Injector);
+  private cards = viewChildren<ElementRef<HTMLElement>>('card');
+  private scrollToId: string | null = null;
 
   // Track which note description has focus for the URL parser
   isAdding = signal(false);
@@ -60,6 +65,9 @@ export class Country {
     );
   });
 
+  displayed = signal<CountryNote[]>([]);
+  
+
   constructor() {
     effect(() => {
       const country = this.country();
@@ -70,6 +78,15 @@ export class Country {
           this.tripService.fetchCountryNoteDescriptions(country.id).subscribe();
         });
       }
+    });
+
+    effect(() => {
+      const next = this.notes();
+      untracked(() => {
+        const before = this.measure();   // DOM still has the old order
+        this.displayed.set(next);
+        afterNextRender(() => this.playMove(before), { injector: this.injector });
+      });
     });
   }
 
@@ -155,61 +172,6 @@ export class Country {
   };
   hint(id: string): string | null { return this.hints[id] ?? null; }
 
-  // ── Estimated costs (editable for daily, read-only for one-time) ──────
-  // estimatedCostMap_ = computed<Record<string, number>>(() => {
-  //   const c = this.country();
-  //   const ps = c.places().filter(p => p.inItinerary);
-  //   const cost = c.cost();
-  //   const notes = ps.reduce((sum, p) => sum + p.oneTimeCost().estimated.miscellaneous, 0) + c.oneTimeCost().estimated.miscellaneous;
-  //   return {
-  //     accommodation: c.accommodation_cost() ?? 0,
-  //     food: c.food_cost() ?? 0,
-  //     miscellaneous: c.miscellaneous_cost() ?? 0,
-  //     activities: this.country().cost().estimated.activities,
-  //     notes: notes,
-  //     transport: cost.estimated.transport
-  //   }
-  // });
-
-  // ── Aggregates from visits ────────────────────────────────
-
-  // Total planned nights across all visits to this country
-  // totalNights_ = computed(() =>
-  //   this.country().places().reduce(
-  //     (total, p) => total + p.visits().filter(v => v.inItinerary()).reduce((sum, v) => sum + v.nights(), 0), 
-  //     0
-  //   )
-  // );
-
-  // Sum of actual costs across all visits (each visit blends
-  // real expenses for elapsed nights + estimates for remaining)
-  // visitsCostActual_ = computed(() =>
-  //   this.country().places().reduce(
-  //     (total, p) => total.add(p.visits().reduce(
-  //       (sum, v) => sum.add(v.inItinerary() ? v.cost().actual : CostBreakdown.empty()),
-  //       CostBreakdown.empty()
-  //     )),
-  //     CostBreakdown.empty()
-  //   )
-  // );
-
-  // actualCostMap_ = computed<Record<string, number | null>>(() => {
-  //   const c = this.country();
-  //   const ps = c.places().filter(p => p.inItinerary);
-  //   const cost = c.cost();
-  //   const nights = this.totalNights();
-  //   const miscelaneous = this.visitsCostActual().miscellaneous;
-  //   const notes = ps.reduce((sum, p) => sum + p.oneTimeCost().actual.miscellaneous, 0) + c.oneTimeCost().actual.miscellaneous;
-  //   return {
-  //     accommodation: (cost.actual.accommodation > 0 && nights > 0) ? cost.actual.accommodation / nights : null,
-  //     food: (cost.actual.food > 0 && nights > 0) ? cost.actual.food / nights : null,
-  //     miscellaneous: (miscelaneous > 0 && nights > 0) ? miscelaneous / nights : null,
-  //     activities: cost.actual.activities > 0 ? cost.actual.activities : null,
-  //     notes: notes > 0 ? notes : null,
-  //     transport: cost.actual.transport > 0 ? cost.actual.transport : null
-  //   }
-  // });
-
   updateEstimatedCost(id: string, newValue: number | null) {
     if (newValue === null) newValue = 0;
     if (['accommodation', 'food', 'miscellaneous'].includes(id)) {
@@ -236,6 +198,7 @@ export class Country {
   }
 
   updateNote(note: CountryNote, changes: UpdateCountryNote, checkExpenses: boolean = true) {
+    if ('status' in changes || 'actual_cost' in changes) this.scrollToId = note.id;
     if (checkExpenses && 'actual_cost' in changes && changes.actual_cost === null) {
       this.removeActual(note);
       return;
@@ -308,6 +271,7 @@ export class Country {
   }
 
   addExpense(note: CountryNote, expense: NewExpense) {
+    this.scrollToId = note.id;
     this.tripService.addExpense({
       ...expense,
       country_note_id: note.id,
@@ -335,36 +299,38 @@ export class Country {
     return `${day} ${dd}-${mm}-'${yy}`;
   }
 
-  // actualRatioMap_ = computed<Record<string, number | null>>(() => {
-  //   // TODO...
-  //   return {
-  //     accommodation: 1,
-  //     food: 1,
-  //     miscellaneous: 1,
-  //     activities: 1,
-  //     notes: 1
-  //   };
-  //   // const result: Record<string, number> = {};
-  //   // for (const cat of this.oneTimeCategories) {
-  //   //   const entries = /* your activities/notes filtered to this category */;
-  //   //   const total = entries.reduce((sum, e) => sum + (e.actual_cost() ?? e.estimated_cost() ?? 0), 0);
-  //   //   const settled = entries.reduce((sum, e) => sum + (e.actual_cost() ?? 0), 0);
-  //   //   result[cat.id] = total > 0 ? settled / total : 0;
-  //   // }
-  //   // return result;
-  // });
+  private measure() {
+    return new Map(this.cards().map(({ nativeElement: el }) =>
+      [el.dataset['id']!, el.getBoundingClientRect().top]));
+  }
 
-  // breakdownMap_ = computed<Record<string, AggregateCostBreakdown[]>>(() => {
-  //   // TODO...
-  //   return {
-  //     accommodation: [
-  //       {icon: this.getCategoryIcon('accommodation'), iconColor: this.getCategoryColor('accommodation'), label: 'Accommodation', value: 20},
-  //       {icon: this.getCategoryIcon('food'), iconColor: this.getCategoryColor('food'), label: 'Food', value: 3},
-  //     ],
-  //     food: [],
-  //     miscellaneous: [],
-  //     activities: [],
-  //     notes: []
-  //   };
-  // });
+  private playMove(before: Map<string, number>) {
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Read all new positions first, before any scrolling or animating
+    const after = this.measure();
+
+    for (const { nativeElement: el } of this.cards()) {
+      const id = el.dataset['id']!;
+      const oldTop = before.get(id);
+      if (oldTop === undefined) continue;          // newly added card
+      const dy = oldTop - after.get(id)!;
+      if (!dy) continue;
+
+      const isTarget = id === this.scrollToId;
+      if (isTarget) {
+        this.scrollToId = null;
+        // Must happen before animate(), so it targets the final position
+        el.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+      }
+
+      if (reduceMotion) continue;
+      el.animate(
+        [
+          { transform: `translateY(${dy}px)`, zIndex: isTarget ? 2 : 1 },
+          { transform: 'translateY(0)', zIndex: isTarget ? 2 : 1 },
+        ],
+        { duration: 350, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' }
+      );
+    }
+  }
 }
