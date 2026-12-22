@@ -6,7 +6,10 @@
         <div class="view-stack">
 
           <div class="spine-cell">
-            <div class="spine-line bottom-half" [style.background-color]="getRouteColor(route().type())"></div>
+            <div class="spine-line bottom-half"
+              [class.dashed]="route().traversedAs() === 'tour'"
+              [class.dotted]="route().traversedAs() === 'both'"
+              [style.--line-color]="getRouteColor(route().type())"></div>
             <div class="spine-center full-row-content">
               <div class="node-small source-node"></div>
             </div>
@@ -21,7 +24,10 @@
           </div>
 
           <div class="spine-cell">
-            <div class="spine-line full" [style.background-color]="getRouteColor(route().type())"></div>
+            <div class="spine-line full"
+              [class.dashed]="route().traversedAs() === 'tour'"
+              [class.dotted]="route().traversedAs() === 'both'"
+              [style.--line-color]="getRouteColor(route().type())"></div>
             <div class="spine-center full-row-content">
               <div class="transport-icon static" [style.background-color]="getRouteColor(route().type())">
                 <lucide-icon [name]="getRouteIcon(route().type())" [size]="16"></lucide-icon>
@@ -50,7 +56,10 @@
           </div>
 
           <div class="spine-cell">
-            <div class="spine-line top-half" [style.background-color]="getRouteColor(route().type())"></div>
+            <div class="spine-line top-half"
+              [class.dashed]="route().traversedAs() === 'tour'"
+              [class.dotted]="route().traversedAs() === 'both'"
+              [style.--line-color]="getRouteColor(route().type())"></div>
             <div class="spine-center full-row-content">
               <div class="node-small target-node"></div>
             </div>

@@ -46,11 +46,30 @@
   left: 50%;
   transform: translateX(-50%);
   z-index: 1;
+  background-color: var(--line-color);
 }
 
 .spine-line.full { top: 0; bottom: 0; }
 .spine-line.top-half { top: 0; height: 50%; }
 .spine-line.bottom-half { bottom: 0; height: 50%; }
+
+.spine-line.dashed {
+  background-color: transparent;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--line-color) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.spine-line.dotted {
+  width: 3px;
+  background: radial-gradient(
+    circle closest-side,
+    var(--line-color) 90%,
+    transparent
+  ) top / 3px 6px repeat-y;
+}
 
 .spine-center {
   display: flex;
