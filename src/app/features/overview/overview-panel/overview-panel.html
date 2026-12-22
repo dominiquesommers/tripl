@@ -1,7 +1,8 @@
 <ng-template #costTabBadge>
   <app-cost
-    [estimatedCost]="costService.total().estimated.total"
-    [actualCost]="costService.total().improvedEstimate.total"
+    [estimatedCost]="costService.summary().budget"
+    [actualCost]="costService.summary().value"
+    [actualRatio]="costService.summary().ratio ?? null"
     [diffLayout]="'stacked'"
     [decimalPlaces]="0"
     [compact]="true"
