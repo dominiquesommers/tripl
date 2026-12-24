@@ -202,3 +202,9 @@
 .basis-sep { color: rgba(255, 255, 255, 0.2); }
 
 .ledger-row.missing .category-label { color: #ff9f0a; }
+
+.row-hint {
+  margin: -2px 0 4px 26px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.35);
+}

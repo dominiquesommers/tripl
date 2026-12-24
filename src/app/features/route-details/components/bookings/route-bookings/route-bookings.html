@@ -10,9 +10,14 @@
           [actions]="findTicketsActions()"
           [triggerTooltip]="findTicketsTooltip()" />
       }
-      <button class="icon-btn add-btn" (click)="addBooking()" title="Add booking">
-        <lucide-icon name="plus" [size]="18"></lucide-icon>
-      </button>
+
+      @if (addActions().length > 1) {
+        <app-overlay-menu triggerIcon="plus" [actions]="addActions()" triggerTooltip="Add booking" />
+      } @else if (addActions().length === 1) {
+        <button class="icon-btn add-btn" (click)="addActions()[0].action()" title="Add booking">
+          <lucide-icon name="plus" [size]="18"></lucide-icon>
+        </button>
+      }
     </div>
   </div>
 
@@ -41,6 +46,10 @@
               <!-- Status badges -->
               <div class="icon-stack">
                 <div class="status-badges">
+                  @if (isTourBooking(booking)) {
+                    <lucide-icon name="route" [size]="13" class="badge-icon tour-icon" title="Tour booking"></lucide-icon>
+                  }
+
                   @if (firstUrl(booking)) {
                     <lucide-icon name="link" [size]="13" class="badge-icon link-icon"
                                 (click)="openUrl(booking, $event)"

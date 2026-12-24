@@ -163,6 +163,40 @@ export class Route {
     this.estimated_cost_tour() == null && this.tourStarts().length > 0
   );
 
+  /** The tour of this route's type, started on another route, that covers one of this route's itinerary traverses. */
+  readonly referencedTour = computed((): Traverse | null => {
+    for (const t of this.traverses()) {
+      if (!t.inItinerary()) continue;
+      const start = t.activeRentalSources()
+        .find(rs => rs.route.type() === this.type() && rs.route_id !== this.id);
+      if (start) return start;
+    }
+    return null;
+  });
+
+  /** In-itinerary traverses not covered by a same-type tour that starts on another route. */
+  readonly ownTraverses = computed(() =>
+    this.traverses().filter(t =>
+      t.inItinerary() &&
+      !t.activeRentalSources().some(rs => rs.route.type() === this.type() && rs.route_id !== this.id)
+    )
+  );
+
+  /** The route whose tour estimate this route's Tour row shows and edits. */
+  readonly tourCostOwner = computed((): Route => {
+    if (this.tourStarts().length > 0) return this;            // starting its own tour: own wins
+    return this.referencedTour()?.route ?? this;              // member of a tour, else own default
+  });
+
+  readonly tourCostInherited = computed(() => this.tourCostOwner() !== this);
+
+  /** Where a booking added from this panel belongs; null = both (own regular use and a tour member). */
+  readonly bookingOwner = computed((): Route | null => {
+    const tour = this.referencedTour();
+    if (!tour || this.tourStarts().length > 0) return this;
+    return this.pricedAsSegment().length > 0 ? null : tour.route;
+  });
+
   readonly inItinerary = computed((): boolean => this.traverses().some(t => t.inItinerary()));
 
   readonly cost = computed<CostComparison>(() => {

@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
 import { LucideAngularModule } from 'lucide-angular';
 import { TripService } from '../../../../../services/trip';
 import { Route } from '../../../../../models/route';
+import { Traverse } from '../../../../../models/traverse';
 import { INCLUDED_PCT } from '../../../../../models/cost';
 import { RouteBooking, UpdateRouteBooking } from '../../../../../models/route-booking';
 import { FoodInclusion, FOOD_PCT } from '../../../../../models/route-booking';
@@ -36,24 +37,75 @@ export class RouteBookings {
   popupSvc    = inject(PopupService);
   notificationService = inject(NotificationService);
   route       = input.required<Route>();
+  /** Tour (start traverse) whose bookings are merged into the list; they are stored on the tour's start route. */
+  tour = input<Traverse | null>(null);
+  /** False for routes that only occur inside another route's tour: new bookings then go to the tour only. */
+  canAddOwn = input(true);
 
   // ── Bookings sorted by check-in ───────────────────────────
-  bookings = computed(() =>
-    Array.from(this.tripService.trip()?.routeBookings().values() ?? [])
-      .filter(b => b.route_id === this.route().id)
-      .sort((a, b) => (a.departure_at() ?? '').localeCompare(b.arrival_at() ?? ''))
-  );
+  private inTourWindow(b: RouteBooking): boolean {
+    const tour = this.tour();
+    const from = tour?.entryDate();
+    const to = tour?.rentUntilVisit()?.entryDate();
+    if (!from || !to) return true;                       // dates unknown: don't hide anything
+    const dep = b.departure_at()?.slice(0, 10);
+    const arr = b.arrival_at()?.slice(0, 10);
+    if (!dep || !arr) return true;                       // undated (just created) stays visible
+    return dep <= this.toISODate(to) && arr >= this.toISODate(from);
+  }
 
-  private readonly targetTraverse = computed(() =>
-    [...this.route().traverses()]
-      .filter(t => t.inItinerary())
+  bookings = computed(() => {
+    const ownId = this.route().id;
+    const tourRouteId = this.tour()?.route_id;
+    return Array.from(this.tripService.trip()?.routeBookings().values() ?? [])
+      .filter(b => b.route_id === ownId || (b.route_id === tourRouteId && this.inTourWindow(b)))
+      .sort((a, b) => (a.departure_at() ?? '').localeCompare(b.departure_at() ?? ''));
+  });
+
+  /** Stored on another route (the tour's start route). */
+  isTourBooking(b: RouteBooking): boolean {
+    return b.route_id !== this.route().id || this.bookingIsTour(b);
+  }
+
+  private routeFor(b: RouteBooking): Route {
+    return this.tripService.trip()?.routes().get(b.route_id) ?? this.route();
+  }
+
+  private readonly ownTarget = computed(() =>
+    [...this.route().ownTraverses()]
       .sort((a, b) => a.entryDate()!.getTime() - b.entryDate()!.getTime())
       .find(t => !t.hasBookings())
   );
 
+  private readonly tourTarget = computed(() => {
+    const tour = this.tour();
+    return tour && !tour.hasBookings() ? tour : null;
+  });
+
+  /** What the find-tickets menu searches for: an own unbooked leg first, else the tour. */
+  private readonly searchTarget = computed(() => {
+    const own = this.canAddOwn() ? this.ownTarget() : null;
+    if (own) return { route: this.route(), traverse: own };
+    const tour = this.tourTarget();
+    return tour ? { route: tour.route, traverse: tour } : null;
+  });
+
+  readonly addActions = computed((): OverlayMenuAction[] => {
+    const actions: OverlayMenuAction[] = [];
+    if (this.canAddOwn()) actions.push({
+      icon: 'ticket', label: 'Add regular booking', action: () => this.addBooking('own'), className: 'regular'
+    });
+    if (this.tour()) actions.push({
+      icon: 'route', label: 'Add tour booking', action: () => this.addBooking('tour'), className: 'tour'
+    });
+    return actions;
+  });
+
   private readonly searchMode = computed((): RouteMode | null => {
     const type = this.route().type()!;
-    const t = this.targetTraverse();
+    const target = this.searchTarget();
+    const t = target?.traverse;
+
     const activeRentUntil = t?.activeRentalSources().find(item => item.route.type() === type)?.rentUntilVisit() ?? null;
     if (type === 'flying') return 'flight';
     if (activeRentUntil && type === 'driving') return 'rental';
@@ -62,8 +114,9 @@ export class RouteBookings {
   });
 
   private readonly routeSearch = computed((): RouteSearch => {
-    const t = this.targetTraverse();
-    const r = this.route();
+    const target = this.searchTarget();
+    const t = target?.traverse;
+    const r = target?.route ?? this.route();  
     const activeRentUntil = t?.activeRentalSources().find(item => item.route.type() === r.type())?.rentUntilVisit() ?? null
     const rentUntilDate = activeRentUntil?.entryDate();
     return {
@@ -114,20 +167,15 @@ export class RouteBookings {
 
   constructor() {
     effect(() => {
-      const route = this.route();
-      const bookings = this.bookings();
-      const needsFetching = bookings.length > 0 && bookings.some(b => !b.detailsFetched());
-      if (needsFetching) {
-        untracked(() => {
-          this.tripService.fetchRouteBookingDetails(route.id).subscribe();
-        });
-      }
+      const routeIds = new Set(this.bookings().filter(b => !b.detailsFetched()).map(b => b.route_id));
+      if (routeIds.size === 0) return;
+      untracked(() => routeIds.forEach(id => this.tripService.fetchRouteBookingDetails(id).subscribe()));
     });
   }
 
   // ── Add booking immediately ───────────────────────────────
-  addBooking() {
-    const targetTraverse = this.targetTraverse();
+  addBooking(kind: 'own' | 'tour') {
+    const targetTraverse = kind === 'tour' ? this.tourTarget() : this.ownTarget();
     const tourStart = targetTraverse?.rent_until() ? targetTraverse : null;
     const inclusion = tourStart ? {
       accommodation: tourStart.includesAccommodation() ? INCLUDED_PCT : 0,
@@ -139,9 +187,10 @@ export class RouteBookings {
       this.expandedId.set(b.id);
 
       if (targetTraverse) {
+        const end = tourStart?.rentUntilVisit()?.entryDate() ?? targetTraverse.exitDate()!;
         this.updateBooking(b, {
           departure_at: this.toISODateTimeAtMidnight(targetTraverse.entryDate()!),
-          arrival_at: this.toISODateTimeAtMidnight(targetTraverse.exitDate()!),
+          arrival_at: this.toISODateTimeAtMidnight(end),
           final_price: 0
         });
       }
@@ -192,7 +241,7 @@ export class RouteBookings {
     const departure = booking.departure_at()?.slice(0, 10);
     const arrival = booking.arrival_at()?.slice(0, 10);
     if (!departure || !arrival) return false;
-    return this.route().traverses().some(traverse => {
+    return this.routeFor(booking).traverses().some(traverse => {
       if (!traverse.rent_until()) return false;
       const start = traverse.entryDate()?.toISOString().slice(0, 10);
       const end = traverse.rentUntilVisit()?.entryDate()?.toISOString().slice(0, 10);
@@ -205,7 +254,7 @@ export class RouteBookings {
     const departure = booking.departure_at()?.slice(0, 10);
     const arrival = booking.arrival_at()?.slice(0, 10);
     if (!departure || !arrival) return false;
-    return this.route().traverses().some(traverse => {
+    return this.routeFor(booking).traverses().some(traverse => {
       if (traverse.rent_until() || !traverse.is_overnight()) return false;
       const start = traverse.entryDate()?.toISOString().slice(0, 10);
       const end = traverse.exitDate()?.toISOString().slice(0, 10);
@@ -217,16 +266,6 @@ export class RouteBookings {
     const current = booking[field]();
     this.updateBooking(booking, { [field]: (current ?? 0) > 0 ? 0 : INCLUDED_PCT });
   }
-
-  // foodOptions: { value: FoodInclusion; label: string }[] = [
-  //   { value: 'breakfast',  label: 'Breakfast'  },
-  //   { value: 'half-board', label: 'Half board' },
-  //   { value: 'full-board', label: 'Full board' },
-  // ];
-
-  // setFoodInclusion(booking: RouteBooking, value: FoodInclusion) {
-  //   this.updateBooking(booking, { food_pct: FOOD_PCT[value] });
-  // }
 
   // ── Booking expenses ──────────────────────────────────────
   bookingExpenses(booking: RouteBooking): Expense[] {

@@ -22,22 +22,22 @@
             </app-cost>
           </div>
 
-          <div class="ledger-row" [class.missing]="route().tourCostMissing()">
+          <div class="ledger-row" [class.missing]="tourOwner().tourCostMissing()">
             <lucide-icon [name]="routeIcon()" [size]="18" class="category-icon" [style.color]="routeColor()"></lucide-icon>
             <div class="label-group">
               <span class="category-label">Tour</span>
               <span class="category-label basis-toggle" role="group" aria-label="Tour cost basis">
                 <button type="button"
-                        [class.active]="route().estimated_cost_tour_basis() === 'daily'"
+                        [class.active]="tourOwner().estimated_cost_tour_basis() === 'daily'"
                         (click)="setBasis('daily')">per day</button>
                 <span class="basis-sep">/</span>
                 <button type="button"
-                        [class.active]="route().estimated_cost_tour_basis() === 'total'"
+                        [class.active]="tourOwner().estimated_cost_tour_basis() === 'total'"
                         (click)="setBasis('total')">total</button>
               </span>
             </div>
             <app-cost
-              [estimatedCost]="route().estimated_cost_tour()"
+              [estimatedCost]="tourOwner().estimated_cost_tour()"
               [actualCost]="tourProjectedCost()"
               [actualReadonly]="true"
               [aggregate]="true"
@@ -45,13 +45,16 @@
               [breakdown]="breakdownMap()['tour']"
               [diffLayout]="'columns'"
               [decimalPlaces]="0"
-              (saveEstimated)="updateRoute(route(), {estimated_cost_tour: $event})">
+              (saveEstimated)="updateRoute(tourOwner(), {estimated_cost_tour: $event})">
             </app-cost>
           </div>
+          @if (tourHint(); as hint) {
+            <div class="row-hint">{{ hint }}</div>
+          }
         </div>
       </div>
     </section>
   </div>
 
-  <app-route-bookings [route]="route()"></app-route-bookings>
+  <app-route-bookings [route]="route()" [tour]="tourBookingStart()" [canAddOwn]="canAddOwnBooking()"></app-route-bookings>
 </div>

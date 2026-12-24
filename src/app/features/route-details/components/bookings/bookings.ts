@@ -9,6 +9,8 @@ import { Route, UpdateRoute, TourCostBasis } from '../../../../models/route';
 import { RouteBookings } from './route-bookings/route-bookings'
 import { ROUTE_ICONS } from '../../../../components/map-handler/config/map-styles.config';
 import { CostColumnGroup } from '../../../../components/ui2/cost/cost-column-group';
+import { Traverse } from '../../../../models/traverse';
+
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
@@ -65,9 +67,19 @@ export class Bookings {
   });
 
   // ── Tours ────────────────────────────────────────────────────
-  // Whole-tour amounts for tours that start on this route.
+  /** Route whose tour estimate the Tour row shows and edits: this route, or the start route of its tour. */
+  tourOwner = computed(() => this.route().tourCostOwner());
+  tourInherited = computed(() => this.route().tourCostInherited());
 
-  private tourSummaries = computed(() => this.route().tourStarts()
+  /** Tours the row summarises: this route's own tours, or the one tour it is part of. */
+  private tourRowStarts = computed((): Traverse[] => {
+    const route = this.route();
+    if (!route.tourCostInherited()) return route.tourStarts();
+    const tour = route.referencedTour();
+    return tour ? [tour] : [];
+  });
+
+  private tourSummaries = computed(() => this.tourRowStarts()
     .map(tour => tour.tourSummary())
     .filter((summary): summary is NonNullable<typeof summary> => summary !== null)
   );
@@ -81,16 +93,6 @@ export class Bookings {
     accommodation: totals.accommodation + summary.proj.accommodation,
     breakdown: totals.breakdown.add(summary.proj),
   }), { days: 0, nights: 0, count: 0, actual: 0, projected: 0, accommodation: 0, breakdown: CostBreakdown.empty() }));
-
-  /** Projected tour price per tour ('total' basis) or per tour day ('daily' basis). */
-  tourProjectedCost = computed(() => {
-    const totals = this.tourTotals();
-    if (totals.count === 0) return null;
-    const denominator = this.route().estimated_cost_tour_basis() === 'total'
-      ? totals.count
-      : totals.days;
-    return denominator > 0 ? totals.projected / denominator : null;
-  });
 
   hasTourAccommodation = computed(() => this.tourTotals().accommodation > 0);
 
@@ -164,8 +166,40 @@ export class Bookings {
     return { regular: regularRows, tour: tourRows };
   });
 
+  tourDays = computed(() => this.tourTotals().days);
+
+  tourProjectedCost = computed(() => {
+    const totals = this.tourTotals();
+    if (totals.count === 0) return null;
+    const denominator = this.tourOwner().estimated_cost_tour_basis() === 'total' ? totals.count : totals.days;
+    return denominator > 0 ? totals.projected / denominator : null;
+  });
+
   setBasis(basis: TourCostBasis) {
-    if (basis === this.route().estimated_cost_tour_basis()) return;
-    this.updateRoute(this.route(), { estimated_cost_tour_basis: basis });
+    const owner = this.tourOwner();
+    if (basis === owner.estimated_cost_tour_basis()) return;
+    this.updateRoute(owner, { estimated_cost_tour_basis: basis });
   }
+
+  /** Tour whose bookings are listed (and added) here when they live on another route. */
+  tourBookingStart = computed((): Traverse | null => {
+    const route = this.route();
+    return route.bookingOwner() === route ? null : route.referencedTour();
+  });
+
+  /** Pure tour members can't add to themselves: new bookings go to the tour's start route. */
+  canAddOwnBooking = computed(() => {
+    const owner = this.route().bookingOwner();
+    return owner === null || owner === this.route();
+  });
+
+  /** Hint under the Tour row; null when this route isn't part of any tour. */
+  tourHint = computed(() => {
+    const { count, days } = this.tourTotals();
+    if (count === 0) return null;
+    const length = plural(days, 'day');
+    return count === 1
+      ? `Applies to the whole tour · ${length}`
+      : `Applies to each of ${count} tours · ${length} in total`;
+  });
 }
