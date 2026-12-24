@@ -484,8 +484,8 @@ export class Traverse {
   });
 
   readonly bookingStatus = computed(() => {
-    if (this.cost_().estimated.total === 0) return 'paid';
     if (!this.inItinerary()) return 'not-in-itinerary';
+    if (this.cost_().estimated.total === 0) return 'paid';
     if (!this.hasBookings()) return 'unbooked';
     return this.allBookingsPaid() ? 'paid' : 'pending';
   });

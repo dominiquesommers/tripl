@@ -8,6 +8,7 @@ import {
 } from '../config/map-styles.config';
 import { AuthService } from '../../../services/auth';
 import { Trip } from '../../../models/trip';
+import { registerStatusImages } from './route-status-images';
 
 
 export const ALIGNED_ROUTE_TYPES = ['flying', 'walking'] as const;
@@ -19,7 +20,9 @@ export class MapLayerManager {
   constructor(
     private map: MapboxMap,
     private authService: AuthService,
-  ) {}
+  ) {
+    registerStatusImages(this.map);
+  }
 
   private getStyle(user: any, trip: Trip | null) {
     return (!user) ? MAP_STYLES.LOGGED_OUT : (!trip ? MAP_STYLES.LOGGED_IN : MAP_STYLES.ACTIVE_TRIP);
@@ -97,6 +100,12 @@ export class MapLayerManager {
       });
     }
 
+
+    const dot = (key: string) => ['case', ['has', key], '●', ''];
+    const color = (key: string) => ['match', ['get', key],
+      'paid', 'rgb(34, 197, 94)',
+      'pending', 'rgb(245, 158, 11)',
+      'rgb(239, 68, 68)'];
     if (!this.map.getLayer('route-icons-bg')) {
       this.map.addLayer({
         id: 'route-icons-bg',
@@ -111,7 +120,18 @@ export class MapLayerManager {
           'icon-rotate': -90,
           'icon-rotation-alignment': 'map',
           'icon-offset': [0, 2.5],
-          'icon-keep-upright': false
+          'icon-keep-upright': false,
+
+          // 'text-field': ['format',
+          //   dot('s0'), { 'text-color': color('s0') },
+          //   dot('s1'), { 'text-color': color('s1') },
+          //   dot('s2'), { 'text-color': color('s2') }
+          // ] as any,
+          // 'text-size': 13,
+          // 'text-offset': [0, 0.9],           // in ems, tune to taste
+          // 'text-rotation-alignment': 'viewport',
+          // 'text-allow-overlap': true,
+          // 'text-ignore-placement': true,
         },
         paint: {
           'icon-color': ROUTE_COLOR_EXPRESSION,
@@ -120,7 +140,10 @@ export class MapLayerManager {
             ['boolean', ['feature-state', 'hover'], false], 1,
             ['boolean', ['feature-state', 'disabled'], false], 0.2,
             0.8
-          ]
+          ],
+          // 'text-halo-color': 'rgba(30, 30, 32, 0.68)',
+          // 'text-halo-width': 1,
+          // 'text-opacity': ['case', ['boolean', ['feature-state', 'disabled'], false], 0.2, 1],
         }
       });
     }
@@ -166,139 +189,95 @@ export class MapLayerManager {
           ]
         }
       });
-
-      if (!this.map.getSource('route-icons-aligned')) {
-        this.map.addLayer({
-          id: 'route-icons-aligned',
-          type: 'symbol',
-          source: 'all-routes',
-          filter: ['in', ['get', 'type'], ['literal', ALIGNED_ROUTE_TYPES]],
-          layout: {
-            'symbol-placement': 'line',
-            'symbol-spacing': 150,
-            'icon-image': [
-              'match', ['get', 'type'],
-              'flying', ROUTE_MAP_ICONS['flying'],
-              'walking', ROUTE_MAP_ICONS['walking'],
-              ROUTE_MAP_ICONS['undefined']
-            ],
-            'icon-size': 0.5,
-            'icon-allow-overlap': true,
-            'icon-rotation-alignment': 'map',
-            'icon-pitch-alignment': 'map',
-            'icon-keep-upright': false,
-            'icon-rotate': 45
-          },
-          paint: {
-            'icon-color': [
-              'case',
-              ['boolean', ['feature-state', 'hover'], false], '#121212',
-              ['boolean', ['feature-state', 'disabled'], false], '#a5a5a5',
-              '#ffffff'
-            ],
-            'icon-opacity': [
-              'case',
-              ['boolean', ['feature-state', 'hover'], false], 1,
-              ['boolean', ['feature-state', 'disabled'], false], 0.2,
-              0.8
-            ]
-          }
-        });
-      }
-
-      if (!this.map.getSource('drawing-line')) {
-        this.map.addSource('drawing-line', {
-          type: 'geojson',
-          data: {type: 'FeatureCollection', features: []}
-        });
-      }
-
-      if (!this.map.getLayer('drawing-line')) {
-        this.map.addLayer({
-          id: 'drawing-line-layer',
-          type: 'line',
-          source: 'drawing-line',
-          layout: {
-            'line-cap': 'round',
-            'line-join': 'round',
-            'visibility': 'none'
-          },
-          paint: {
-            'line-color': '#252525',
-            'line-width': 3,
-            'line-dasharray': [2, 2],
-            'line-opacity': 0.6
-          }
-        });
-      }
     }
 
-    // 4. THE HIGHLIGHT ICON LAYER (The "Pop" layer)
-    // if (!map.getLayer('route-icons-hover')) {
-    //   map.addLayer({
-    //     id: 'route-icons-hover',
-    //     type: 'symbol',
-    //     source: 'all-routes',
-    //     layout: {
-    //       'symbol-placement': 'line',
-    //       'symbol-spacing': 150,
-    //       'icon-image': [
-    //         'match', ['get', 'type'],
-    //         'driving', ROUTE_ICONS.driving,
-    //         'boat', ROUTE_ICONS.boat,
-    //         'flying', ROUTE_ICONS.flying,
-    //         'bus', ROUTE_ICONS.bus,
-    //         'train', ROUTE_ICONS.train,
-    //         ROUTE_ICONS.undefined
-    //       ],
-    //       'icon-size': 2, // SIGNIFICANTLY LARGER
-    //       'icon-allow-overlap': true,
-    //       'icon-rotation-alignment': 'map'
-    //     },
-    //     // We start with a filter that matches nothing
-    //     filter: ['==', ['id'], '']
-    //   });
-    // }
+    if (!this.map.getLayer('route-icons-aligned')) {
+      this.map.addLayer({
+        id: 'route-icons-aligned',
+        type: 'symbol',
+        source: 'all-routes',
+        filter: ['in', ['get', 'type'], ['literal', ALIGNED_ROUTE_TYPES]],
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 150,
+          'icon-image': [
+            'match', ['get', 'type'],
+            'flying', ROUTE_MAP_ICONS['flying'],
+            'walking', ROUTE_MAP_ICONS['walking'],
+            ROUTE_MAP_ICONS['undefined']
+          ],
+          'icon-size': 0.5,
+          'icon-allow-overlap': true,
+          'icon-rotation-alignment': 'map',
+          'icon-pitch-alignment': 'map',
+          'icon-keep-upright': false,
+          'icon-rotate': 45
+        },
+        paint: {
+          'icon-color': [
+            'case',
+            ['boolean', ['feature-state', 'hover'], false], '#121212',
+            ['boolean', ['feature-state', 'disabled'], false], '#a5a5a5',
+            '#ffffff'
+          ],
+          'icon-opacity': [
+            'case',
+            ['boolean', ['feature-state', 'hover'], false], 1,
+            ['boolean', ['feature-state', 'disabled'], false], 0.2,
+            0.8
+          ]
+        }
+      });
+    }
 
-    // if (!map.getLayer('route-directions')) {
-    //   map.addLayer({
-    //     id: 'route-directions',
-    //     type: 'symbol',
-    //     source: 'all-routes',
-    //     layout: {
-    //       'symbol-placement': 'line',
-    //       'symbol-spacing': 150,
-    //       'icon-image': ROUTE_ICONS.direction,
-    //       'icon-size': 0.8,
-    //       'icon-allow-overlap': true,
-    //       'icon-rotate': 90, // Adjust this so the "tip" points along the line
-    //       'icon-rotation-alignment': 'map',
-    //       'icon-offset': [0, -15],
-    //       'icon-keep-upright': false
-    //     },
-    //     paint: {
-    //       'icon-color': [
-    //         'match', ['get', 'type'],
-    //         'driving', ROUTE_COLORS.driving,
-    //         'boat', ROUTE_COLORS.boat,
-    //         'flying', ROUTE_COLORS.flying,
-    //         'bus', ROUTE_COLORS.bus,
-    //         'train', ROUTE_COLORS.train,
-    //         ROUTE_COLORS.undefined
-    //       ],
-    //       // Adding a white halo is recommended so the icon is visible
-    //       // against the line of the same color
-    //       // 'icon-halo-color': '#ffffff',
-    //       // 'icon-halo-width': 1.5,
-    //       'icon-opacity': [
-    //         'case',
-    //         ['boolean', ['feature-state', 'disabled'], false], 0.2,
-    //         ['boolean', ['feature-state', 'hover'], false], 0, // Hide base icon when hovered
-    //         1
-    //       ]
-    //     }
-    //   });
-    // }
+    if (!this.map.getLayer('route-status')) {
+      this.map.addLayer({
+        id: 'route-status',
+        type: 'symbol',
+        source: 'all-routes',
+        filter: ['has', 'dots'],
+        layout: {
+          'symbol-placement': 'line',
+          'symbol-spacing': 150,
+          'icon-image': ['get', 'dots'],
+          'icon-offset': [0, 18],
+          'icon-size': 0.5,
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+          'icon-rotation-alignment': 'viewport'
+        },
+        paint: {
+          // 'icon-opacity': ['case', ['boolean', ['feature-state', 'disabled'], false], 0.2, 1]
+        }
+      });
+    }
+
+    if (!this.map.getSource('drawing-line')) {
+      this.map.addSource('drawing-line', {
+        type: 'geojson',
+        data: {type: 'FeatureCollection', features: []}
+      });
+    }
+
+    if (!this.map.getLayer('drawing-line-layer')) {
+      this.map.addLayer({
+        id: 'drawing-line-layer',
+        type: 'line',
+        source: 'drawing-line',
+        layout: {
+          'line-cap': 'round',
+          'line-join': 'round',
+          'visibility': 'none'
+        },
+        paint: {
+          'line-color': '#252525',
+          'line-width': 3,
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.6
+        }
+      });
+    }
+
     this.routesLayerReady.set(true);
   }
 

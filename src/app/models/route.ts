@@ -129,6 +129,12 @@ export class Route {
     )];
   });
 
+  readonly bookingStatuses = computed(() =>
+    this.traverses()
+      .filter(t => t.inItinerary())
+      .map(t => t.bookingStatus())
+  );
+
   readonly traversedAs = computed(() => {
     const traverses = this.traverses();
     if (traverses.some(t => t.isTour())) {

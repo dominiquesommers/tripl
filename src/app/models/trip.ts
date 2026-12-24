@@ -69,19 +69,23 @@ export class Trip {
     const routes = this.routes() ?? new Map();
     return {
       type: 'FeatureCollection' as const,
-      features: Array.from(routes.values()).map((route: Route) => ({
-        type: 'Feature' as const,
-        id: Number(route.id),
-        properties: {
-          type: route.type(),
-          traversedAs: route.traversedAs(),
-          routeId: route.id
-        },
-        geometry: {
-          type: 'MultiLineString' as const,
-          coordinates: route.routeSpline()
-        }
-      }))
+      features: Array.from(routes.values()).map((route: Route) => {
+        const statuses = route.bookingStatuses().slice(0, 3); // only 3 dots fit
+        return {
+          type: 'Feature' as const,
+          id: Number(route.id),
+          properties: {
+            type: route.type(),
+            traversedAs: route.traversedAs(),
+            routeId: route.id,
+            ...(statuses.length > 0 && { dots: `dots:${statuses.join(',')}` })
+          },
+          geometry: {
+            type: 'MultiLineString' as const,
+            coordinates: route.routeSpline()
+          }
+        };
+      })
     };
   });
 
