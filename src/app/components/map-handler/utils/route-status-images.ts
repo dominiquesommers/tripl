@@ -13,10 +13,8 @@ const STATUS_COLORS: Record<string, string> = {
 const STATUS_BORDER = 'rgba(30, 30, 32, 0.68)';
 
 export function registerStatusImages(map: MapboxMap) {
-  console.log('registerStatusImages');
   map.on('styleimagemissing', ({ id }) => {
     if (!id.startsWith('dots:') || map.hasImage(id)) return;
-    console.log('styleimagemissing', id);
     const statuses = id.slice(5).split(',');
 
     const canvas = new OffscreenCanvas(ICON_PX, ICON_PX);
