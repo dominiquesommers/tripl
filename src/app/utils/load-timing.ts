@@ -10,8 +10,8 @@ export function logLoadTiming(stage: string, details: Record<string, unknown> = 
   const now = performance.now();
   const elapsedMs = Math.round((now - APP_STARTED_AT) * 10) / 10;
   const durationMs = startedAt === undefined ? undefined : Math.round((now - startedAt) * 10) / 10;
-  console.info(`[load-timing +${elapsedMs}ms] ${stage}`, {
-    ...details,
-    ...(durationMs === undefined ? {} : { durationMs })
-  });
+  // console.info(`[load-timing +${elapsedMs}ms] ${stage}`, {
+  //   ...details,
+  //   ...(durationMs === undefined ? {} : { durationMs })
+  // });
 }
