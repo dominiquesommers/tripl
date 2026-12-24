@@ -16,7 +16,7 @@
 
   @if (bookings().length > 0) {
     <div class="scroll-container">
-      <div class="ledger-rows">
+      <div class="booking-rows">
         @for (booking of bookings(); track booking.id) {
           <div class="booking-row"
               [class.is-expanded]="expandedId() === booking.id"
