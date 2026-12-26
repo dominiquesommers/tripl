@@ -6,7 +6,7 @@
       </span>
       <div class="route-details">
         @if (!authService.isPublicMode()) {
-          <span class="detail-item">€{{ route.cost().estimated.total }}</span>
+          <span class="detail-item">€{{ route.cost().estimated.total | number:'1.0-0' }}</span>
         }
         @if (route.duration() !== null) {
           @if (!authService.isPublicMode()) {

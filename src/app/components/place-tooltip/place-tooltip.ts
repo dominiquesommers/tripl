@@ -1,10 +1,11 @@
 import {Component, computed, inject, Input, input, Signal} from '@angular/core';
+import { DecimalPipe } from '@angular/common';
 import {Place} from '../../models/place';
 import {AuthService} from '../../services/auth';
 
 @Component({
   selector: 'app-place-tooltip',
-  imports: [],
+  imports: [DecimalPipe],
   standalone: true,
   templateUrl: './place-tooltip.html',
   styleUrl: './place-tooltip.css',
